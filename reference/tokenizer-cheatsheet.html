@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference — Tokenizer field guide</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="refcard">
+  <p class="eyebrow">Reference card · print me · from <a href="../lessons/0002-the-tokenizer.html">Lesson 0002</a></p>
+  <h1>Tokenizer field guide</h1>
+  <p class="lede">The model reads IDs. This is the machine that gets text there — and back.</p>
+
+  <h2>The pipeline</h2>
+  <div class="pipeline">
+    <div class="pipe-step"><strong>Text</strong>Unicode</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Normalize?</strong>family-dependent</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Pre-tokenize</strong>piece boundaries</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Bytes</strong>UTF-8</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Segment</strong>BPE / Unigram</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>IDs</strong>integers</div>
+  </div>
+  <p class="cite">SentencePiece may normalize first and escape whitespace as ▁. GPT-style byte-level BPE usually skips normalization and pre-tokenizes with a Unicode regex.</p>
+
+  <h2>Bytes you should recognize</h2>
+  <table>
+    <tr><th>Character</th><th>Code point</th><th>UTF-8 bytes</th><th>Length</th></tr>
+    <tr><td>A</td><td>U+0041</td><td>41</td><td>1 byte</td></tr>
+    <tr><td>é</td><td>U+00E9</td><td>C3 A9</td><td>2 bytes</td></tr>
+    <tr><td>ह</td><td>U+0939</td><td>E0 A4 B9</td><td>3 bytes</td></tr>
+    <tr><td>🙂</td><td>U+1F642</td><td>F0 9F 99 82</td><td>4 bytes</td></tr>
+  </table>
+  <p><strong>Byte-level BPE:</strong> base vocabulary = all 256 byte values. No <code>[UNK]</code> for valid Unicode. GPT-2 display symbols: space → <code>Ġ</code>, newline → <code>Ċ</code>, NUL → <code>Ā</code>.</p>
+
+  <h2>BPE in one screen</h2>
+  <div class="compare-grid">
+    <section class="family-card"><h4>Train</h4><p>Pieces → symbols → count adjacent pairs → merge most frequent → update corpus → repeat.</p><p><strong>Output:</strong> ordered merge table.</p></section>
+    <section class="family-card"><h4>Encode</h4><p>New text → same pieces → symbols → apply lowest-ranked available pair → repeat.</p><p><strong>Output:</strong> token IDs.</p></section>
+    <section class="family-card"><h4>Remember</h4><p>Training uses <strong>frequency</strong>. Encoding uses learned <strong>rank</strong>. Lower rank wins; input frequency does not reorder the table.</p></section>
+  </div>
+
+  <h2>Recognize the family</h2>
+  <table>
+    <tr><th>Family</th><th>Examples</th><th>Tell</th><th>Unknowns</th></tr>
+    <tr><td>Byte-level BPE</td><td>GPT-2, cl100k/o200k, Llama 3</td><td>Ġ / Ċ symbols; 256-byte base</td><td>None for valid Unicode</td></tr>
+    <tr><td>SentencePiece</td><td>Llama 1/2, T5</td><td>▁ marker; tokenizer.model</td><td>Normalized text is representable</td></tr>
+    <tr><td>WordPiece</td><td>BERT</td><td>## continuation pieces</td><td>[UNK] exists</td></tr>
+  </table>
+
+  <h2>Special-token safety</h2>
+  <ul>
+    <li><strong>Trusted template:</strong> parse role/control markers intentionally.</li>
+    <li><strong>Untrusted user text:</strong> treat marker strings as ordinary text, or reject them.</li>
+    <li>Never let literal user text silently become a control instruction.</li>
+    <li>Token IDs, special strings, and chat templates are model-specific.</li>
+  </ul>
+
+  <h2>Fast diagnosis</h2>
+  <table>
+    <tr><th>Symptom</th><th>Check first</th></tr>
+    <tr><td>Cannot count letters</td><td>Subword boundaries, not reasoning</td></tr>
+    <tr><td>Trailing space changes output</td><td>Space belongs to a token (Ġ / ▁)</td></tr>
+    <tr><td>Broken emoji / replacement chars</td><td>Decoded bytes before the full UTF-8 sequence</td></tr>
+    <tr><td>Role marker appears literally</td><td>Special-token parsing off or marker mismatch</td></tr>
+    <tr><td>Different IDs in two tools</td><td>Different tokenizer or chat template</td></tr>
+  </table>
+
+  <h2>Lab commands</h2>
+  <pre><code>py -3 labs/0002-tokenizer/reference/tiny_bpe.py train --corpus labs/0002-tokenizer/corpus.txt --merges 100 --save labs/0002-tokenizer/tokenizer.json
+py -3 labs/0002-tokenizer/reference/tiny_bpe.py encode --model labs/0002-tokenizer/tokenizer.json --text "hello 🙂"
+py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></pre>
+
+  <div class="footer-nav">
+    <p class="cite"><a href="../lessons/0002-the-tokenizer.html">Back to Lesson 0002</a> · <a href="../labs/0002-tokenizer/README.md">Build lab</a> · <a href="../GLOSSARY.md">Glossary</a></p>
+  </div>
+</article>
+</body>
+</html>

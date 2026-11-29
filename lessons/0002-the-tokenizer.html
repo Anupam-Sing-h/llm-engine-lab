@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0002 — The tokenizer: where text becomes numbers</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="lesson">
+
+  <p class="eyebrow">Lesson 0002 · maps to <a href="../phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a> · 45–60 minutes + optional 1–2 hour build lab</p>
+  <h1>The tokenizer:<br>where text becomes numbers</h1>
+  <p class="lede">The model never sees your words. It sees integers. This lesson builds the translator between the two — from Unicode code points, through UTF-8 bytes and BPE merges, to token IDs — and shows you why that translator causes half the weirdness people blame on “the AI.”</p>
+
+  <div class="callout">
+    <strong>What you will be able to do:</strong>
+    <ul>
+      <li>Draw the full text → tokens → IDs pipeline from memory.</li>
+      <li>Explain BPE training and BPE encoding as two different algorithms.</li>
+      <li>Predict why spaces, emoji, Hindi, code indentation, and long numbers split differently.</li>
+      <li>Build a working byte-level BPE tokenizer in Python and prove it round-trips Unicode.</li>
+    </ul>
+  </div>
+
+  <h2>0 · Retrieval warm-up (from Lesson 0001)</h2>
+  <p class="cite">Answer before reading. This is spaced retrieval: the goal is to pull the old model out of memory, not recognize it on the page.</p>
+  <div class="quiz" id="warmup"></div>
+
+  <h2>1 · A token is not a word</h2>
+  <p>Start with the most common misconception: <strong>token ≠ word</strong>. A token is a learned chunk of bytes or text — sometimes a whole common word, sometimes a piece, sometimes a single byte.</p>
+
+  <figure class="figure">
+    <div class="token-boundary" aria-label="Illustrative token boundaries">
+      <span>un</span><span>believ</span><span>able</span>
+    </div>
+    <div class="token-boundary" aria-label="Illustrative token boundaries">
+      <span>str</span><span>aw</span><span>berry</span>
+    </div>
+    <p class="caption">Illustrative boundaries, not one fixed production tokenizer. The point: “strawberry” may reach the model as three IDs, not one.</p>
+  </figure>
+
+  <p>Why learn chunks instead of words? Three competing needs:</p>
+  <ul>
+    <li><strong>Vocabulary must stay small.</strong> A fixed 32k–200k entries, not every word in every language.</li>
+    <li><strong>Sequences must stay short.</strong> One token per word would make long contexts expensive; one token per character would make them enormous.</li>
+    <li><strong>New text must remain representable.</strong> Names, typos, code, emoji, and words the trainer never saw still need an encoding.</li>
+  </ul>
+  <p>Subword tokenization is the compromise: frequent chunks become single tokens; rare strings decompose into smaller pieces. The <strong>tokenizer</strong> is the model that learned those chunks, and it ships <em>with</em> the language model. Using the wrong tokenizer is like feeding a program the wrong character encoding: everything runs, nothing means what you think.</p>
+
+  <h2>2 · The pipeline, end to end</h2>
+  <p>There are two big families you will meet. Both turn text into IDs; they disagree about what happens before the learned subword model.</p>
+
+  <h3>GPT-style byte-level BPE</h3>
+  <div class="pipeline" aria-label="Byte-level BPE pipeline">
+    <div class="pipe-step"><strong>Text</strong>Unicode string</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Pre-tokenize</strong>regex pieces</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>UTF-8</strong>bytes</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Byte symbols</strong>256 base chars</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>BPE merges</strong>learned ranks</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>IDs</strong>integers</div>
+  </div>
+  <p>The pre-tokenizer stops merges from crossing certain boundaries (words, numbers, punctuation runs, whitespace). Each piece becomes UTF-8 bytes; bytes become visible symbols; the merge table compresses common adjacent symbols. OpenAI’s original <a href="https://github.com/openai/gpt-2/blob/master/src/encoder.py">GPT-2 encoder.py</a> is the canonical readable implementation.</p>
+
+  <h3>SentencePiece (Llama 1/2 lineage)</h3>
+  <div class="pipeline" aria-label="SentencePiece pipeline">
+    <div class="pipe-step"><strong>Raw text</strong>no word splitter required</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Normalize</strong>Unicode cleanup</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Escape space</strong>▁ meta symbol</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>Segment</strong>BPE or Unigram</div><div class="pipe-arrow">→</div>
+    <div class="pipe-step"><strong>IDs</strong>integers</div>
+  </div>
+  <p><a href="https://arxiv.org/abs/1808.06226">SentencePiece</a> trains directly from raw sentences and treats whitespace as data using the meta symbol <code>▁</code>. Llama 1/2 use this family; Llama 3 and many newer models use GPT-style byte-level BPE. “Llama tokenizer” is not one permanent format — always inspect the actual model files.</p>
+
+  <div class="callout warn"><strong>Model-specific means model-specific.</strong> Token strings, IDs, special markers, and chat templates are not universal. The same English sentence can produce different IDs under two tokenizers — and therefore different model outputs.</div>
+
+  <h2>3 · First, text becomes bytes</h2>
+  <p>Before any subword magic, a computer needs bytes. <strong>UTF-8</strong> maps Unicode code points to byte sequences:</p>
+  <ul>
+    <li><code>A</code> → one byte: <code>41</code></li>
+    <li><code>é</code> → two bytes: <code>C3 A9</code></li>
+    <li><code>ह</code> → three bytes: <code>E0 A4 B9</code></li>
+    <li><code>🙂</code> → four bytes: <code>F0 9F 99 82</code></li>
+  </ul>
+  <p>Try it yourself. The lab shows code points, bytes, and the exact visible symbols GPT-2 uses as its 256-symbol base alphabet.</p>
+
+  <div class="widget" id="byte-lab"></div>
+
+  <h3>Why “byte-level” matters</h3>
+  <p>A character-level vocabulary fails on characters absent from its training corpus. A byte-level vocabulary starts with <strong>all 256 possible byte values</strong>. Any valid UTF-8 string can therefore be represented — at worst as one token per byte. There is no <code>[UNK]</code> fallback for a valid Unicode character.</p>
+  <p>GPT-2 maps bytes to visible Unicode symbols so whitespace and control bytes can appear safely in vocabulary files: space becomes <code>Ġ</code>, newline becomes <code>Ċ</code>, and byte zero becomes <code>Ā</code>. The symbols are only a display/encoding trick — the underlying unit is still a byte.</p>
+
+  <div class="callout"><strong>The decoder’s subtle job:</strong> a token may end halfway through a multi-byte character. That is legal. The decoder must buffer token bytes and emit text only when it has a complete UTF-8 sequence. You saw the same pending-buffer trick in <code>run.c</code>’s <code>decode()</code>.</div>
+
+  <h2>4 · BPE: training vs encoding</h2>
+  <p>BPE (byte-pair encoding) began as a compression algorithm. Tokenizers use it to build a vocabulary of useful chunks. The important distinction:</p>
+
+  <div class="compare-grid">
+    <section class="family-card">
+      <h4>Training = learn the table</h4>
+      <ol>
+        <li>Split the corpus into allowed pieces.</li>
+        <li>Represent each piece as base symbols.</li>
+        <li>Count every adjacent symbol pair.</li>
+        <li>Merge the most frequent pair.</li>
+        <li>Repeat until the target vocabulary size.</li>
+      </ol>
+      <p><strong>Output:</strong> an ordered merge table.</p>
+    </section>
+    <section class="family-card">
+      <h4>Encoding = use the table</h4>
+      <ol>
+        <li>Apply the same piece boundaries.</li>
+        <li>Represent the new piece as base symbols.</li>
+        <li>Find the lowest-ranked pair present.</li>
+        <li>Merge all its occurrences.</li>
+        <li>Repeat until no learned pair remains.</li>
+      </ol>
+      <p><strong>Output:</strong> token IDs.</p>
+    </section>
+    <section class="family-card">
+      <h4>Rank ≠ frequency</h4>
+      <p>Training uses <em>frequency</em> to choose the next merge. Encoding uses the resulting <em>rank order</em> — the table’s priority. Lower rank wins, even if another pair looks more common in the new sentence.</p>
+      <p>This is the #1 conceptual bug in hand-written BPE implementations.</p>
+    </section>
+  </div>
+
+  <h3>A tiny worked example</h3>
+  <p>Suppose the corpus contains <code>hug</code> (10), <code>pug</code> (5), <code>pun</code> (12), <code>bun</code> (4), and <code>hugs</code> (5). Start with characters. The pair <code>u + g</code> appears 20 times, so it becomes the first merge: <code>u g → ug</code>. Next, <code>u + n</code> appears 16 times and becomes <code>un</code>. Then <code>h + ug</code> becomes <code>hug</code>. The model has learned three reusable chunks from repetition alone.</p>
+  <p class="cite">Worked example follows the Hugging Face LLM Course’s <a href="https://huggingface.co/learn/llm-course/en/chapter6/5">Byte-Pair Encoding tokenization</a> chapter, which includes a full beginner implementation.</p>
+
+  <h3>Now watch it happen</h3>
+  <div class="widget" id="bpe-lab"></div>
+
+  <p><strong>Try these:</strong></p>
+  <ol>
+    <li>Set merge rules to <strong>0</strong>. Why does token count equal UTF-8 byte count?</li>
+    <li>Set them to <strong>all</strong>. Why do the four words collapse to four tokens?</li>
+    <li>Turn pre-tokenization off. What new merges become possible across spaces?</li>
+    <li>Replace the text with <code>newest</code>. Follow the merge trace and name the rank that creates the final token.</li>
+  </ol>
+
+  <h2>5 · Three tokenizer families you must recognize</h2>
+  <div class="compare-grid">
+    <section class="family-card">
+      <h4>Byte-level BPE</h4>
+      <p><strong>Used by:</strong> GPT-2, many modern OpenAI encodings, Llama 3, Qwen-style models.</p>
+      <p><strong>Base:</strong> all 256 UTF-8 bytes.</p>
+      <p><strong>Boundaries:</strong> regex pre-tokenization.</p>
+      <p><strong>Unknowns:</strong> none for valid Unicode.</p>
+      <p><strong>Tell:</strong> visible <code>Ġ</code>, <code>Ċ</code> symbols.</p>
+    </section>
+    <section class="family-card">
+      <h4>SentencePiece</h4>
+      <p><strong>Used by:</strong> Llama 1/2, T5, many multilingual models.</p>
+      <p><strong>Base:</strong> normalized Unicode + <code>▁</code> whitespace marker.</p>
+      <p><strong>Model:</strong> BPE or Unigram language model.</p>
+      <p><strong>Training:</strong> directly from raw sentences.</p>
+      <p><strong>Tell:</strong> <code>tokenizer.model</code>, pieces beginning with <code>▁</code>.</p>
+    </section>
+    <section class="family-card">
+      <h4>WordPiece</h4>
+      <p><strong>Used by:</strong> BERT and relatives.</p>
+      <p><strong>Base:</strong> learned word pieces.</p>
+      <p><strong>Boundaries:</strong> greedy longest-prefix matching.</p>
+      <p><strong>Continuation:</strong> <code>##</code> marks pieces inside a word.</p>
+      <p><strong>Unknowns:</strong> <code>[UNK]</code> exists; not byte-reversible.</p>
+    </section>
+  </div>
+
+  <p><strong>Do not flatten these into “BPE vs not BPE.”</strong> SentencePiece can itself use BPE; the difference is the surrounding normalization, whitespace representation, training setup, and segmentation model. The name of the library is not the name of the algorithm.</p>
+
+  <h2>6 · Tokenizer forensics: why models act weird</h2>
+  <p>Many “the model is stupid” moments are visible right here, at the text→ID boundary. Predict the split before revealing each case.</p>
+  <div class="widget" id="forensics"></div>
+
+  <h3>Four consequences worth memorizing</h3>
+  <ul>
+    <li><strong>Spelling and counting:</strong> the model sees chunks, not individual letters. “How many r’s in strawberry?” is a token-boundary problem before it is a reasoning problem.</li>
+    <li><strong>Arithmetic:</strong> digit groups are tokens. The model does not receive the integer value as a native numeric type.</li>
+    <li><strong>Multilingual cost:</strong> a script underrepresented in training can require more tokens for the same meaning — more context usage, more latency, sometimes weaker quality.</li>
+    <li><strong>Code:</strong> indentation and newlines are tokens, not formatting accidents. Code-heavy tokenizers learn different chunks than prose-heavy ones.</li>
+  </ul>
+
+  <h2>7 · Special tokens and chat templates</h2>
+  <p>Some vocabulary entries are not ordinary text. They are <strong>control tokens</strong>: <code>&lt;s&gt;</code>, <code>&lt;/s&gt;</code>, <code>&lt;|user|&gt;</code>, <code>&lt;|assistant|&gt;</code>, and model-specific markers. The model was trained to treat them as structure — beginning, end, role changes, tool boundaries.</p>
+
+  <div class="widget" id="special-lab"></div>
+
+  <h3>The safety rule</h3>
+  <p>If user text contains the literal string <code>&lt;|user|&gt;</code>, should the tokenizer create a control token or ordinary punctuation/letters?</p>
+  <ul>
+    <li><strong>Trusted chat template:</strong> yes — the application inserts role markers intentionally.</li>
+    <li><strong>Untrusted user message:</strong> no — otherwise a user could inject a fake role boundary and rewrite the prompt’s structure.</li>
+  </ul>
+  <p>This is why <a href="https://github.com/openai/tiktoken/blob/main/tiktoken/core.py">tiktoken’s encoder</a> raises by default when it sees a reserved special-token string. <code>encode_ordinary</code> treats it as text; <code>allowed_special</code> explicitly opts in. The safe design is to build control tokens from trusted code, never by blindly parsing user input.</p>
+
+  <h3>Chat templates are printf for tokens</h3>
+  <pre><code>&lt;|system|&gt;{system_message}&lt;|user|&gt;{user_message}&lt;|assistant|&gt;</code></pre>
+  <p>The engine renders this template, then tokenizes the result with special-token parsing enabled for the trusted markers. The template is model-specific metadata; in GGUF you will find keys such as <code>tokenizer.chat_template</code>. A “the model ignores my system prompt” bug is often a template/tokenizer mismatch, not a reasoning failure.</p>
+
+  <h2>8 · Connect this to the engine you will read</h2>
+  <p>In Phase 1 you will open Karpathy’s <code>run.c</code>. Its tokenizer is deliberately small:</p>
+  <table>
+    <tr><th>Function / data</th><th>What it does</th><th>Lesson 0002 connection</th></tr>
+    <tr><td><code>tokenizer_init</code></td><td>Reads the 256-byte header, then score + length + bytes for 32,000 vocab entries</td><td>The vocabulary file is the learned token table</td></tr>
+    <tr><td><code>sorted_vocab</code> / <code>str_lookup</code></td><td>Pre-sorts strings and binary-searches for a match</td><td>A fast lookup structure over the same idea as your Python dictionary</td></tr>
+    <tr><td><code>encode</code></td><td>Greedy longest-match “fake BPE”</td><td>An approximation of real SentencePiece segmentation</td></tr>
+    <tr><td><code>decode</code></td><td>Maps IDs to bytes and buffers incomplete UTF-8</td><td>The pending-buffer trick from §3</td></tr>
+  </table>
+  <p>Production llama.cpp loads the model’s real tokenizer instead of using the classroom approximation. The lesson is not “this is exactly how every engine tokenizes”; it is “here is a complete, readable tokenizer so the real one has nowhere to hide.”</p>
+
+  <h2>9 · Build lab: your own byte-level BPE</h2>
+  <p>Now turn recognition into skill. The lab has a complete reference, a stub for your implementation, and tests.</p>
+  <div class="lab-file"><strong>Start here:</strong> <a href="../labs/0002-tokenizer/README.md">labs/0002-tokenizer/README.md</a> — experiments, commands, debugging checklist, exit criteria.</div>
+  <div class="lab-file"><strong>Your workspace:</strong> <code>labs/0002-tokenizer/work/tokenizer.py</code> — four milestones: pairs/merge, training, encode/decode, save/load.</div>
+  <div class="lab-file"><strong>Answer key:</strong> <code>labs/0002-tokenizer/reference/tiny_bpe.py</code> — open only after attempting each function.</div>
+  <div class="lab-file"><strong>Proof:</strong> <code>labs/0002-tokenizer/tests/</code> — twelve Python tests (tokenizer behavior + lesson-page integrity) plus Node tests for the browser’s BPE core.</div>
+
+  <p>Quickstart from the repository root:</p>
+  <pre><code>py -3 labs/0002-tokenizer/reference/tiny_bpe.py train --corpus labs/0002-tokenizer/corpus.txt --merges 100 --save labs/0002-tokenizer/tokenizer.json
+py -3 labs/0002-tokenizer/reference/tiny_bpe.py encode --model labs/0002-tokenizer/tokenizer.json --text "the tiny tokenizer learns useful pieces. नमस्ते 🙂"
+py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></pre>
+
+  <p class="callout"><strong>Stretch:</strong> <code>labs/0002-tokenizer/inspect_with_hf.py</code> prints real GPT-2 or instruct-model tokens, IDs, bytes, special tokens, and a rendered chat template. It downloads tokenizer files only — not model weights.</p>
+
+  <h2>10 · A debugging checklist you can use in the real world</h2>
+  <table>
+    <tr><th>Symptom</th><th>Likely tokenizer cause</th><th>What to inspect</th></tr>
+    <tr><td>Model cannot count letters in “strawberry”</td><td>Word is split into subword chunks</td><td>Print token boundaries, not just IDs</td></tr>
+    <tr><td>Trailing space changes the answer</td><td>Space belongs to a token</td><td>Compare <code>the</code> vs <code> the</code>; check <code>Ġ</code>/<code>▁</code></td></tr>
+    <tr><td>Emoji becomes replacement characters</td><td>Bytes were decoded before the full sequence arrived</td><td>Buffer bytes; decode the joined sequence</td></tr>
+    <tr><td><code>[UNK]</code> appears</td><td>Tokenizer is not full byte-level coverage</td><td>Check WordPiece vs byte-level BPE</td></tr>
+    <tr><td>Role marker shows as literal text</td><td>Special-token parsing is off, or marker is wrong</td><td>Check template and tokenizer special-token list</td></tr>
+    <tr><td>Same prompt gives different IDs across tools</td><td>Different tokenizer or chat template</td><td>Compare model repo tokenizer files, not just model name</td></tr>
+  </table>
+
+  <h2>11 · Check what stuck</h2>
+  <p class="cite">Twelve questions. Answer from memory; wrong answers are the syllabus for the next session.</p>
+  <div class="quiz" id="final-quiz"></div>
+  <p class="aside">Retry the misses tomorrow before Lesson 0003. If you can explain every answer in your own words — not just pick it — the tokenizer is no longer a black box.</p>
+
+  <h2>Primary sources for this lesson</h2>
+  <ol>
+    <li><a href="https://www.youtube.com/watch?v=zduSFxRajkE">Andrej Karpathy — “Let’s build the GPT Tokenizer”</a> — the main event: BPE from scratch, byte-level tricks, and real tokenizer pathologies.</li>
+    <li><a href="https://github.com/openai/gpt-2/blob/master/src/encoder.py">OpenAI GPT-2 — <code>encoder.py</code></a> — the canonical readable byte-level BPE implementation, including <code>bytes_to_unicode</code> and merge ranks.</li>
+    <li><a href="https://arxiv.org/abs/1808.06226">Kudo &amp; Richardson — SentencePiece paper</a> — raw-sentence training, normalization, the <code>▁</code> whitespace marker, BPE and Unigram.</li>
+    <li><a href="https://github.com/openai/tiktoken/blob/main/tiktoken/core.py">OpenAI tiktoken — <code>core.py</code></a> — production special-token safety behavior and byte-preserving decode APIs.</li>
+    <li><a href="https://huggingface.co/learn/llm-course/en/chapter6/5">Hugging Face LLM Course — Byte-Pair Encoding</a> — a second implementation and the <code>hug/pug/pun/bun</code> worked example.</li>
+  </ol>
+
+  <div class="footer-nav">
+    <p><strong>Next:</strong> Lesson 0003 — softmax and sampling: how 32,000 scores become one next token (temperature, top-k, top-p, and why greedy loops).</p>
+    <p><strong>Stuck?</strong> Ask me. Tell me which lab or quiz question broke — that is exactly the signal I use to decide what to re-teach.</p>
+    <p><a href="../lessons/0001-what-actually-happens-when-you-run-a-model.html">Previous lesson</a> · <a href="../MISSION.md">Mission</a> · <a href="../ROADMAP.md">Roadmap</a> · <a href="../GLOSSARY.md">Glossary</a> · <a href="../reference/tokenizer-cheatsheet.html">Printable tokenizer card</a> · <a href="../phase-2-core-concepts/01-tokenization.md">Deeper written version</a> · record your lab results in <a href="../LOG.md">LOG.md</a>.</p>
+  </div>
+</article>
+
+<script src="../assets/dom.js"></script>
+<script src="../assets/bpe-core.js"></script>
+<script src="../assets/byte-lab.js"></script>
+<script src="../assets/bpe-playground.js"></script>
+<script src="../assets/special-token-lab.js"></script>
+<script src="../assets/tokenizer-forensics.js"></script>
+<script src="../assets/quiz.js"></script>
+<script>
+  LabQuiz.mount(document.getElementById("warmup"), [
+    {
+      q: "A model checkpoint file mostly contains:",
+      options: ["Millions of arranged float numbers", "An engine plus training data", "Grammar rules stored as code", "Compressed text of many books"],
+      correct: 0,
+      why: "The checkpoint is an array of weights plus a small header. The tokenizer and engine are separate artifacts that know how to use those numbers."
+    },
+    {
+      q: "One forward pass returns:",
+      options: ["One probability per vocabulary token", "The complete finished response text", "A single character, nothing further", "Updated memory of your conversation"],
+      correct: 0,
+      why: "The model outputs scores over its vocabulary. The sampler picks an ID; the decoder turns that ID into text."
+    },
+    {
+      q: "Generating a token is slow mainly because:",
+      options: ["Weights must stream from memory", "The math operations are hard", "Disk reads happen each token", "Numbers get retrained each step"],
+      correct: 0,
+      why: "Decode touches nearly every weight once per token. Moving those bytes, not the arithmetic, is the bottleneck."
+    }
+  ]);
+
+  ByteLab.mount(document.getElementById("byte-lab"));
+  BpePlayground.mount(document.getElementById("bpe-lab"));
+  SpecialTokenLab.mount(document.getElementById("special-lab"));
+  TokenizerForensics.mount(document.getElementById("forensics"));
+
+  LabQuiz.mount(document.getElementById("final-quiz"), [
+    {
+      q: "A token is best described as:",
+      options: ["A learned subword or byte", "Always one complete dictionary word", "A single Unicode character only", "A floating point model parameter"],
+      correct: 0,
+      why: "A token is a learned chunk. It may be a common word, a subword, punctuation, whitespace, or a single byte."
+    },
+    {
+      q: "Byte-level BPE avoids unknown characters because:",
+      options: ["Every possible byte has coverage", "It memorizes every known word", "It deletes unsupported input text", "It converts all text to ASCII"],
+      correct: 0,
+      why: "The base vocabulary contains all 256 byte values. Any valid UTF-8 string can be represented, at worst one token per byte."
+    },
+    {
+      q: "During BPE training, engineers repeatedly merge:",
+      options: ["The most frequent adjacent symbol pair", "The rarest adjacent symbol pair instead", "The longest word found in text", "The first two vocabulary entries only"],
+      correct: 0,
+      why: "Training counts adjacent pairs across the pre-tokenized corpus and merges the most frequent one, then recounts."
+    },
+    {
+      q: "During BPE encoding, merge priority comes from:",
+      options: ["The learned order of merge rules", "The current input sentence length only", "Alphabetical order of all vocabulary words", "Random choice made during every encoding"],
+      correct: 0,
+      why: "The merge table is ordered. Encoding repeatedly applies the lowest-ranked pair that is present; frequency in the new sentence does not reorder the table."
+    },
+    {
+      q: "GPT-2 displays a space byte as:",
+      options: ["The visible symbol Ġ", "An ordinary blank character", "The special token EOS", "The unknown token marker"],
+      correct: 0,
+      why: "GPT-2 maps byte 0x20 to Ġ so whitespace can be represented visibly in vocabulary and merge files."
+    },
+    {
+      q: "SentencePiece usually represents whitespace using:",
+      options: ["The meta symbol ▁", "The hash marker ##", "The control token EOS", "The byte value zero"],
+      correct: 0,
+      why: "SentencePiece escapes whitespace as ▁ before segmentation, which makes whitespace explicit and detokenization unambiguous."
+    },
+    {
+      q: "A chat template primarily inserts:",
+      options: ["Role markers and structural tokens", "Additional model weights and tensors", "New vocabulary entries during chat", "Quantization scales for every token"],
+      correct: 0,
+      why: "A chat template renders trusted role/control markers around message content before tokenization."
+    },
+    {
+      q: "Parsing special tokens in user text can:",
+      options: ["Let literal text become instructions", "Make every token use fewer bytes", "Increase the model parameter count", "Guarantee perfect factual answers"],
+      correct: 0,
+      why: "A reserved marker becomes a control token, not ordinary text. That can forge a role boundary, which is why safe tokenizers reject it by default."
+    },
+    {
+      q: "Why can one emoji cost several tokens?",
+      options: ["Its UTF-8 encoding uses bytes", "Emoji never appear in training", "Tokenizers only accept ASCII text", "Each pixel becomes a token"],
+      correct: 0,
+      why: "An emoji is one code point but usually four UTF-8 bytes. Without a learned merge, those bytes can become four base tokens."
+    },
+    {
+      q: "Why does a trailing space sometimes matter?",
+      options: ["Whitespace can belong to tokens", "Spaces retrain the model weights", "Spaces are always special instructions", "Spaces change the quantization format"],
+      correct: 0,
+      why: "Space+word chunks are common tokens. A visible trailing space may change the byte sequence and therefore the IDs."
+    },
+    {
+      q: "The llama2.c tokenizer approximates BPE using:",
+      options: ["Greedy longest vocabulary string matching", "A trained neural routing network", "Random subword sampling each request", "Word dictionary lookup without fragments"],
+      correct: 0,
+      why: "run.c tries the longest matching vocabulary string at each position. Karpathy calls it fake BPE; production engines load the real tokenizer."
+    },
+    {
+      q: "Byte-level tokenization round-trips Unicode because:",
+      options: ["Tokens preserve the underlying bytes", "Models memorize every Unicode character", "Decoding ignores all non-ASCII bytes", "Tokenizers normalize everything to English"],
+      correct: 0,
+      why: "Decode concatenates token bytes before UTF-8 decoding. Even tokens that split a character preserve the information needed to reconstruct it."
+    }
+  ]);
+</script>
+</body>
+</html>
