@@ -1,5 +1,7 @@
 # LLM Engine Lab
 
+**Live site:** [anupam-sing-h.github.io/llm-engine-lab](https://anupam-sing-h.github.io/llm-engine-lab/)
+
 **Read first, build second** — a self-paced curriculum that takes you from "I run models with Ollama/LM Studio" to "I understand what the engine does and can build one myself."
 
 This lab exists because there is a gap between using inference engines and understanding them. The gap is crossed in two moves:
