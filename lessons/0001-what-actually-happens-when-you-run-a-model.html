@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 0001 — What actually happens when you run a model?</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="lesson">
+
+  <p class="eyebrow">Lesson 0001 · maps to <a href="../phase-0-foundations/01-what-an-llm-actually-is.md">Phase 0, doc 01</a> · ~20 minutes + quiz</p>
+  <h1>What actually happens when you run a model?</h1>
+  <p class="lede">You have typed <code>ollama run …</code> and watched text appear. This lesson is the twenty-minute version of what that command actually did — and by the end you will be able to <em>predict</em> whether a model will run on your machines, and how fast, before downloading a single byte.</p>
+
+  <h2>1 · A model is a file of numbers</h2>
+  <p>Strip away the app, the UI, the download manager. A language model is:</p>
+  <blockquote>a file of numbers (the <strong>weights</strong>) plus a rule for multiplying those numbers by <strong>tokens</strong> to produce a probability distribution over the next token.</blockquote>
+  <p>That is the entire object. Here is the Phase&nbsp;1 model of this course, <em>stories15M</em> — 15.2&nbsp;million numbers, 60&nbsp;MB — sliced open exactly the way the engine will read it:</p>
+
+  <figure class="figure">
+    <div class="filebar">
+      <div class="seg" style="flex:0 0 7%;  background:#8a8578;">magic<small>4 B</small></div>
+      <div class="seg" style="flex:0 0 8%;  background:#6e6a5e;">7 config ints<small>28 B</small></div>
+      <div class="seg" style="flex:1 1 58%; background:#8b2500;">token embeddings<small>9.2M floats</small></div>
+      <div class="seg" style="flex:1 1 27%; background:#1f5f4a;">13 more tensors<small>≈ 6M floats</small></div>
+      <div class="seg" style="flex:0 0 6%;  background:#b3352c; opacity:.55;">classifier<small>absent — tied</small></div>
+    </div>
+    <p class="seg-note">Gray = the tiny header (a sanity-check “magic number” + seven integers describing the shape of everything else). Brick/green = the actual model: one long stream of 4-byte floats. The last block is <em>missing</em> on purpose — more on that in a moment.</p>
+    <p class="caption">stories15M checkpoint, ~60 MB of fp32 floats. This layout is byte-for-byte what <a href="https://github.com/karpathy/llama2.c">llama2.c</a>'s loader reads — Phase 1 opens this exact file.</p>
+  </figure>
+
+  <p>Two facts follow immediately, and they quietly explain half of everything in this course:</p>
+  <p><strong>File size ≈ parameters × bytes per weight.</strong> One fp32 weight is 4 bytes — that is the whole reason a 15M model is 60 MB, and the whole trick of <em>quantization</em> is shrinking those bytes:</p>
+
+  <table>
+    <tr><th>Format</th><th>Bytes / weight</th><th>15M model</th><th>7B model</th></tr>
+    <tr><td>fp32</td><td>4</td><td>60 MB</td><td>28 GB</td></tr>
+    <tr><td>fp16 / bf16</td><td>2</td><td>30 MB</td><td>14 GB</td></tr>
+    <tr><td>int8 quantized</td><td>1</td><td>15 MB</td><td>7 GB</td></tr>
+    <tr><td>int4 quantized</td><td>0.5</td><td>8 MB</td><td>3.5 GB</td></tr>
+  </table>
+
+  <p><strong>“Loading a model” means reading this file into RAM and remembering where each tensor starts.</strong> No installation, no compilation, no magic at load time. And that odd missing “classifier” block? Big models reuse the embedding table backwards to predict tokens — saving a second 9.2M-number table. The engine detects this by checking whether the file simply <em>ends</em> after the last tensor. Even the economy is arithmetic, not magic.</p>
+
+  <h2>2 · One pass through the weights = one guess</h2>
+  <p>The model is a pure function: <strong>tokens in → one score per vocabulary entry, out.</strong> Those raw scores are called <strong>logits</strong>; a small formula (<em>softmax</em> — Lesson 0003 does the math) turns them into probabilities that sum to 1. Feed it <code>The cat sat on the</code>:</p>
+
+  <figure class="figure">
+    <div class="bars">
+      <div class="barrow"><span class="lbl">“ mat”</span><div class="bar hot" style="width:82%"></div><span class="pct">41%</span></div>
+      <div class="barrow"><span class="lbl">“ floor”</span><div class="bar" style="width:44%"></div><span class="pct">22%</span></div>
+      <div class="barrow"><span class="lbl">“ couch”</span><div class="bar" style="width:30%"></div><span class="pct">15%</span></div>
+      <div class="barrow"><span class="lbl">“ roof”</span><div class="bar" style="width:18%"></div><span class="pct">9%</span></div>
+      <div class="barrow"><span class="lbl">“ table”</span><div class="bar" style="width:12%"></div><span class="pct">6%</span></div>
+      <div class="barrow"><span class="lbl">everything else</span><div class="bar" style="width:14%"></div><span class="pct">7%</span></div>
+    </div>
+    <p class="caption">32,000 numbers out; six of them shown. The model doesn’t know grammar rules — it has <em>learned</em> that “mat” is a strong continuation of this exact token sequence. (Illustrative numbers; you’ll print the real ones in Phase 1.)</p>
+  </figure>
+
+  <p class="aside">Notice what the model does <em>not</em> have: no memory, no state, nothing stored “inside” between tokens. Everything it knows about the conversation is on the input line. This one fact explains context windows, why long chats “forget,” and why your prompt gets re-sent every turn.</p>
+
+  <h2>3 · The loop that writes stories</h2>
+  <p>Everything an engine does at chat time is four stations, repeated:</p>
+
+  <div class="widget" id="loop"></div>
+
+  <p>When you watch a model “typing” its reply, you are watching this loop run a few dozen times per second. Streaming, stop words, system prompts, chat templates — every product feature you’ve seen is a wrapper around these four stations.</p>
+
+  <h2>4 · Why speed is a memory problem</h2>
+  <p>Here is the single most load-bearing fact in this course:</p>
+  <blockquote>Generating one token requires touching essentially <strong>every weight in the model, once.</strong></blockquote>
+  <p>The arithmetic per weight is trivial — one multiply-and-add. Modern chips can do hundreds of operations in the time it takes to <em>deliver</em> one byte from memory. So the chip spends most of its life waiting for weights to stream past. Generation speed is decided by <strong>memory bandwidth</strong>, not compute:</p>
+
+  <div class="formula-card">
+    <span class="tex">tokens/sec ≈ effective bandwidth (GB/s) ÷ bytes of weights per token</span>
+    <p class="cite" style="margin:.4rem 0 0">Because params-in-billions × bytes-per-param conveniently equals GB touched per token.</p>
+  </div>
+
+  <figure class="figure">
+    <div class="bars">
+      <div class="barrow"><span class="lbl">Ryzen CPU</span><div class="bar" style="width:23%; background:linear-gradient(90deg,#6e6a5e,#a49f8e)"></div><span class="pct">≈ 35 GB/s</span></div>
+      <div class="barrow"><span class="lbl">GTX 1650</span><div class="bar hot" style="width:100%"></div><span class="pct">≈ 150 GB/s*</span></div>
+      <div class="barrow"><span class="lbl">Mac M2</span><div class="bar" style="width:57%; background:linear-gradient(90deg,#8b2500,#c98a6a)"></div><span class="pct">≈ 85 GB/s</span></div>
+    </div>
+    <p class="caption">Your three machines, as the engine sees them: <em>effective</em> bandwidth, roughly 60–75% of the spec-sheet peak. *The 1650’s number is only usable if the whole model fits in its 4 GB — the catch that changes everything, and the subject of Phase 5.</p>
+  </figure>
+
+  <p>Worked example, your Mac: a 7B model at int4 is 3.5 GB of weights per token. <code>85 ÷ 3.5 ≈ 24 tokens/sec</code> — a comfortable reading pace, predictable before downloading anything. Reality usually lands at 60–80% of theory; measuring <em>your</em> gap is your Phase 1 homework. This formula, applied to any model on any machine, is the calculator below.</p>
+
+  <h2>5 · Your prediction machine</h2>
+  <div class="widget" id="calc"></div>
+
+  <p>Three challenges — do them in the calculator, then check yourself against what the community claims:</p>
+  <p><strong>a)</strong> Select 26&nbsp;B at int4 on the Mac M2 (your original Inkling-2-Mini question — except set “active parameters” to 5.4, because it is a Mixture-of-Experts). Does it fit? What speed does the law predict? <span class="cite">Why memory follows the 26 but speed follows the 5.4 is Phase 2, doc 07 — for now, the calculator lets you feel it.</span><br>
+  <strong>b)</strong> 7 B at int4 on the GTX 1650 — what does the badge say, and why is the speed number it shows a fantasy? <span class="cite">(Hint: 3.5 GB of weights + KV cache vs 4 GB of VRAM — and the “doesn’t fit” answer is exactly why offloading exists.)</span><br>
+  <strong>c)</strong> A friend’s 32 GB M3 Max has ≈ 300 GB/s. What is the biggest int4 model that fits, and how fast is a 70 B?</p>
+
+  <h2>6 · Check what stuck</h2>
+  <p class="cite">Retrieval, not review: answer from memory before clicking. Wrong answers here are the most valuable data in this lesson — they tell us what to re-teach.</p>
+  <div class="quiz" id="quiz"></div>
+  <p class="aside">A note on how memory works: answering this quiz <em>today</em> builds fluency; re-running it <em>tomorrow</em> (especially the misses) builds the durable kind. The reset button exists for exactly that.</p>
+
+  <h2>Primary source for this lesson</h2>
+  <p>Watch <a href="https://www.youtube.com/watch?v=zjkBMFhNj_g">“[1hr Talk] Intro to Large Language Models” — Andrej Karpathy</a> — the best single-hour map of this territory, from the person whose engine this course reads in Phase 1. His “model = parameters file” section will feel like a review of §1 (that’s the point), and his “LLM OS” framing previews where inference engines sit in the whole system.</p>
+  <p class="aside">Optional, different angle: <a href="https://www.youtube.com/watch?v=wjZofJX0v4M">3Blue1Brown’s “But what is a GPT?”</a> for geometric intuition, and the <a href="https://github.com/karpathy/llama2.c">llama2.c README</a> for your first honest look at the engine you’ll read in Phase 1.</p>
+
+  <div class="footer-nav">
+    <p><strong>Next:</strong> Lesson 0002 — the tokenizer: where text becomes numbers, and why a trailing space changes everything. Ask for it when you’re ready (it maps to <a href="../phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a>).</p>
+    <p><strong>Stuck on anything?</strong> Ask me — I’m your teacher for this journey, and follow-up questions are how the next lesson gets shaped. Nothing here is too basic to ask.</p>
+    <p><a href="../MISSION.md">Mission</a> · <a href="../ROADMAP.md">Roadmap</a> · <a href="../GLOSSARY.md">Glossary</a> · <a href="../reference/the-one-law.html">Printable: the one law</a> · <a href="../phase-0-foundations/01-what-an-llm-actually-is.md">The deeper written version (Phase 0, doc 01)</a> · after finishing: jot two lines in <a href="../LOG.md">LOG.md</a> — what clicked, what didn’t.</p>
+  </div>
+</article>
+
+<script src="../assets/loop-stepper.js"></script>
+<script src="../assets/tok-rate-calculator.js"></script>
+<script src="../assets/quiz.js"></script>
+<script>
+  LabLoop.mount(document.getElementById('loop'), {
+    stations: [
+      { name: "1 · Encode",  hint: "text → integer ids" },
+      { name: "2 · Forward", hint: "ids → 32,000 scores" },
+      { name: "3 · Sample",  hint: "scores → pick one id" },
+      { name: "4 · Decode",  hint: "id → text on screen" }
+    ],
+    outputPrefix: "One day, a little dragon found a",
+    intro: "Press <strong>Step</strong> to walk the loop. Four stations produce one token; then the loop runs again.",
+    honesty: "Illustrative simulation — real token ids, scripted dice roll. In Phase 1 you run the real engine and measure it yourself.",
+    steps: [
+      { active: 0, text: "<strong>Encode.</strong> The tokenizer turns your prompt into integers: “One day, a little dragon found a” → [1, 837, 992, 445, 8120, 851, 263, 2563, 8757, 320]. The model only ever sees numbers — never letters.", emit: null },
+      { active: 1, text: "<strong>Forward.</strong> One pass through <em>every weight in the file</em>. In goes the id sequence; out comes one score per vocabulary token. No text is produced at any point — just numbers.", emit: null },
+      { active: 2, text: "<strong>Sample.</strong> Scores become probabilities; the sampler rolls a weighted die. This time id 5410 wins — that’s “ magic”. (How adventurous the die is — temperature — is Lesson 0004.)", emit: null },
+      { active: 3, text: "<strong>Decode & repeat.</strong> The id becomes “ magic” on screen, joins the input, and the loop returns to Forward. One full lap = one token of your story.", emit: " magic" },
+      { active: 1, text: "<strong>Forward, again.</strong> Same weights, input one token longer. Every generated token is a full pass over the file — that is exactly why §4’s memory law exists.", emit: null },
+      { active: 2, text: "<strong>Sample.</strong> The die falls on id 5292 — “ box”.", emit: null },
+      { active: 3, text: "<strong>Decode.</strong> “ box” appears. Note the engine stores nothing between steps except the token list itself — the loop <em>is</em> the whole machine.", emit: " box" },
+      { active: 1, text: "<strong>Forward.</strong> Third pass over the weights…", emit: null },
+      { active: 2, text: "<strong>Sample.</strong> “ under”.", emit: null },
+      { active: 3, text: "<strong>Decode.</strong> Appended. This is also where streaming comes from: the UI prints each decode the instant it happens.", emit: " under" },
+      { active: 1, text: "<strong>Forward…</strong>", emit: null },
+      { active: 2, text: "<strong>Sample.</strong> “ the”.", emit: null },
+      { active: 3, text: "<strong>Decode.</strong>", emit: " the" },
+      { active: 1, text: "<strong>Forward…</strong>", emit: null },
+      { active: 2, text: "<strong>Sample.</strong> “ stairs”.", emit: null },
+      { active: 3, text: "<strong>Decode.</strong> …and the loop would continue until an end-of-sequence token or a step limit stops it. You just watched the entire job of an inference engine: this loop, fast. Press Reset to replay.", emit: " stairs" }
+    ]
+  });
+
+  TokRateCalc.mount(document.getElementById('calc'));
+
+  /* Quiz design note: all options for each question are the same word count,
+     so length gives no clue. Feedback explains, never just grades. */
+  LabQuiz.mount(document.getElementById('quiz'), [
+    {
+      q: "A model checkpoint file physically contains:",
+      options: [
+        "Millions of arranged float numbers",
+        "An engine plus training data",
+        "Grammar rules stored as code",
+        "Compressed text of many books"
+      ],
+      correct: 0,
+      why: "It is just an array of floats plus a tiny header describing the slices. The engine, the tokenizer rules, the chat logic — all of that lives in the program you run, not the model file. File size ≈ parameters × bytes per weight."
+    },
+    {
+      q: "One forward pass returns:",
+      options: [
+        "One probability per vocabulary token",
+        "The complete finished response text",
+        "A single character, nothing further",
+        "Updated memory of your conversation"
+      ],
+      correct: 0,
+      why: "The model never outputs text at all — it outputs a score for every vocabulary entry, which softmax turns into probabilities. Text only appears after the sampler picks an id and the decoder maps it back to characters."
+    },
+    {
+      q: "Generating a token is slow mainly because:",
+      options: [
+        "Weights must stream from memory",
+        "The math operations are hard",
+        "Disk reads happen each token",
+        "Numbers get retrained each step"
+      ],
+      correct: 0,
+      why: "The multiply-adds are trivial for a modern chip; the bottleneck is dragging nearly all the weights from RAM through it once per token. The file was read once at load time — disk is out of the loop entirely."
+    },
+    {
+      q: "An int4-quantized 7B model is roughly:",
+      options: [
+        "Three point five gigabytes stored",
+        "Seven whole gigabytes on disk",
+        "Fourteen full gigabytes on disk",
+        "One single gigabyte in total"
+      ],
+      correct: 0,
+      why: "4 bits = half a byte per weight → 7 × 0.5 = 3.5 GB. That halving ladder (4 → 2 → 1 → 0.5 bytes per weight) is the whole trick of quantization — and why a 4 GB GPU is permanently on the edge."
+    },
+    {
+      q: "At the same bandwidth, doubling model size:",
+      options: [
+        "Halves the tokens per second",
+        "Doubles the tokens per second",
+        "Leaves the speed completely unchanged",
+        "Quadruples the tokens per second"
+      ],
+      correct: 0,
+      why: "tokens/sec ≈ bandwidth ÷ bytes per token. Double the bytes per token and the same memory pipeline needs twice as long per token. That’s why the 110M story model is ~7× slower than the 15M one — a Phase 1 measurement you’ll take yourself."
+    },
+    {
+      q: "The correct generation loop order is:",
+      options: [
+        "Encode, forward, sample, decode",
+        "Forward, encode, decode, sample",
+        "Sample, decode, encode, forward",
+        "Decode, sample, forward, encode"
+      ],
+      correct: 0,
+      why: "Text becomes ids, the model scores every possible next id, the sampler picks one, and only then does an id become text again. Feed characters directly to the model and it would have nothing to say — it only speaks integers."
+    }
+  ]);
+</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+# 03 — Math toolkit
+
+The arithmetic an engine actually performs is a short list. Every "new method" you'll meet later (quantization, batching, speculative decoding) is an optimization *around* this list, not new math.
+
+## 1. Matrix-vector multiplication is 95% of everything
+
+Decode-time, a transformer does one shape of operation over and over:
+
+```
+y = W @ x        W: (out, in) floats, x: (in,) → y: (out,)
+y[i] = Σ_j W[i][j] × x[j]
+```
+
+- The weight matrix is stored **row-major**: row `i` of `W` is contiguous in memory, and computing `y[i]` is a **dot product** of that row with `x`.
+- (out, in) layout means "one output row per dot product." When you read `wq[l] @ x` in Python or `matmul(wq[l], x, ...)` in C, this is the shape underneath.
+- Its cost: `out × in` multiply-adds and **the same number of weight bytes read**. One pass over W per token. This is doc 01's "every weight, once per token," now with a face.
+
+**GEMV vs GEMM.** Multiply one vector by a matrix (batch = 1) → GEMV, memory-bound. Multiply a *batch* of vectors (the whole prompt at once) by a matrix → GEMM, compute-bound, because W is read once and *reused* across the batch. This distinction is exactly **decode vs prefill**, and it's why prompt processing feels instant relative to generation. Hold this thought until Phase 2 doc 05 — it decides everything about how engines are tuned.
+
+## 2. The supporting cast
+
+- **Stable softmax.** Never exponentiate raw logits: `softmax(x) = exp(x - max(x)) / Σ exp(x - max(x))`. Subtracting the max prevents overflow; the result is identical mathematically. `run.c` does this; so does every engine. Find it when you read.
+- **RMSNorm.** `x / sqrt(mean(x²) + 1e-5) * g`. One reduction, one broadcast multiply. (Phase 0 doc 02 §4.)
+- **RoPE rotation.** 2-D rotations of (even, odd) pairs: `(x0·cos − x1·sin, x0·sin + x1·cos)`. Nothing more.
+- **GELU/SiLU.** Elementwise nonlinearities. Cheap. Only needed once per hidden element.
+
+If you can implement dot product, stable softmax, RMSNorm, and a 2×2 rotation, you can implement the entire forward pass. That's Phase 3's actual syllabus.
+
+## 3. Numerical formats (the memory lever)
+
+| Format | Bytes/weight | Notes |
+| --- | --- | --- |
+| float32 | 4 | Training default; what small checkpoints ship |
+| float16 | 2 | Half memory; range issues (overflow near 65k) |
+| bfloat16 | 2 | fp32's range, fp16's precision; hardware-friendly |
+| int8 | 1 | 256 levels; needs a per-group scale (Phase 2 doc 04) |
+| int4 | 0.5 | 16 levels; the workhorse of local inference (Q4_K_M etc.) |
+
+The engine's job at load time in one sentence: **convert the on-disk format into the format the CPU/GPU will chew on, or chew on it in place.** `run.c` converts float32 → int8 at load (you'll read the exact scheme: groups of 32, per-group scale). llama.cpp's GGUF stores tensors *already* quantized and dequantizes inside the matmul. Same idea, different placement — Phase 5 doc 02 covers both.
+
+## 4. The roofline model (why all speed talk is bandwidth talk)
+
+Every kernel is limited by whichever of two walls it hits first:
+
+```
+arithmetic intensity = FLOPs performed ÷ bytes moved
+machine balance      = peak FLOPs/s ÷ peak bytes/s
+```
+
+If intensity < balance → **memory-bound** (CPU idles waiting for data). If intensity > balance → **compute-bound** (memory waits for CPU).
+
+Run the numbers for decode on the Ryzen CPU:
+
+- A dot-product FMA pair per weight: ~2 FLOPs per 4 bytes (fp32) → intensity ≈ 0.5 FLOP/byte.
+- A Ryzen 7 5800H core: ~100+ GFLOP/s available, fed by ~20–40 GB/s effective DRAM bandwidth → machine balance ≈ 3–5 FLOP/byte.
+- 0.5 < 3 → **memory-bound, by a factor of ~6–10.** The CPU spends most of decode idle. FLOPs are nearly free; bytes are the currency.
+
+So the entire performance playbook for decode is: *reduce bytes per token* (quantize: fp32→int8→int4 halves and halves again), or *increase delivered bandwidth* (better kernels, batch many requests per weight pass, speculative decoding: several tokens per weight pass). Every phase of this lab after Phase 2 is one of those two moves.
+
+**Where compute does matter:** prefill (batch dimension makes W reusable → intensity climbs), training, and the GTX 1650's ~4 TFLOPs fp32 — which is why a 4 GB GPU still screams through prompt processing even though it can't hold big weights.
+
+## 5. The formula you'll use all lab long
+
+```
+decode tokens/sec ≈ effective bandwidth × (bytes moved per weight element)⁻¹ / bytes of weights
+```
+
+More precisely, bytes per token = Σ (tensor bytes that get touched). For an int8-quantized Stories15M: ~15 MB + KV cache reads (small) + logits head (32000 × 288 × 1 byte if quantized, 37 MB if not — notice the classifier can cost more than the layers!). On a laptop at an effective 30 GB/s, that predicts hundreds to ~2000 tok/s for the tiny model and ~8–12 tok/s for a 7B Q4 on CPU. Measure both in Phase 1 and Phase 5; the deviation between theory and your measurement is the syllabus.
+
+## Checkpoint questions
+
+1. Why is subtracting the max inside softmax required, and what breaks numerically without it?
+2. GEMV vs GEMM: which one is prompt processing, and why does the same hardware feel 100× faster on a long prompt than on the tokens that follow?
+3. If you int8-quantize weights but keep the fp32 classifier, roughly what fraction of per-token bytes does the classifier cost for Stories15M? (Answers doc 05 §5's numbers.)
+4. A friend says "get a faster CPU and generation will speed up." What's wrong with that claim on CPU-only decode, and when *would* they be right?

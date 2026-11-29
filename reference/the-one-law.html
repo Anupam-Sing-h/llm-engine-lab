@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference — The One Law (bandwidth ÷ bytes)</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="refcard">
+
+  <p class="eyebrow">Reference card · print me · from <a href="../lessons/0001-what-actually-happens-when-you-run-a-model.html">Lesson 0001</a></p>
+  <h1>The One Law</h1>
+  <p class="lede">One formula answers “will it run, and how fast?” before you download anything.</p>
+
+  <div class="formula-card">
+    <span class="tex">tokens/sec ≈ effective bandwidth (GB/s) ÷ bytes of weights per token</span>
+    <p class="cite" style="margin:.4rem 0 0">bytes of weights per token = parameters (in billions) × bytes per parameter</p>
+  </div>
+
+  <h2>The size ladder</h2>
+  <table>
+    <tr><th>Format</th><th>Bytes / weight</th><th>7B model</th><th>26B model</th></tr>
+    <tr><td>fp32</td><td>4</td><td>28 GB</td><td>104 GB</td></tr>
+    <tr><td>fp16 / bf16</td><td>2</td><td>14 GB</td><td>52 GB</td></tr>
+    <tr><td>int8 (Q8_0)</td><td>1</td><td>7 GB</td><td>26 GB</td></tr>
+    <tr><td>int4 (Q4_K class)</td><td>0.5</td><td>3.5 GB</td><td>13 GB</td></tr>
+  </table>
+  <p class="cite">Every quant format is a point on this ladder; the names (Q6_K, Q5_K_M, IQ3…) differ only in how they spend the saved bytes to buy accuracy back.</p>
+
+  <h2>Your three machines</h2>
+  <table>
+    <tr><th>Machine</th><th>Effective bandwidth</th><th>Usable for models</th><th>7B @ int4 → tok/s</th></tr>
+    <tr><td>Ryzen 7 5800H (CPU)</td><td>≈ 35 GB/s</td><td>~12 GB</td><td>≈ 10</td></tr>
+    <tr><td>GTX 1650 4 GB</td><td>≈ 150 GB/s</td><td>~3.5 GB</td><td>(doesn’t fit — offload)</td></tr>
+    <tr><td>Mac M2 16 GB</td><td>≈ 85 GB/s</td><td>~11 GB</td><td>≈ 24</td></tr>
+  </table>
+  <p class="cite">“Effective” ≈ 60–75% of spec-sheet peak. Reality typically lands at 60–80% of the law’s prediction — the gap is measurable, and measuring it is the Phase 1 homework.</p>
+
+  <h2>Worked patterns</h2>
+  <p><strong>Does it fit?</strong> weights + KV cache ≤ usable memory. The KV cache (Phase 2, doc 02) is the sleeper cost: roughly 0.5–2 GB for a 7B at 4k context — which is why “3.5 GB fits a 4 GB card” is false in practice.</p>
+  <p><strong>MoE models</strong> (Phase 2, doc 07): memory follows <em>total</em> parameters, speed follows <em>active</em> ones. 26B total / 5.4B active at int4 → needs 13 GB in RAM, but runs at 85 ÷ 2.7 ≈ 31 tok/s on the M2.</p>
+  <p><strong>Prefill vs decode:</strong> this law is for <em>generation</em>. Prompt processing is compute-shaped and far faster per token — a long prompt processes in a blink while the reply crawls. Different physics, same weights.</p>
+
+  <div class="footer-nav">
+    <p class="cite">llm-engine-lab · <a href="../GLOSSARY.md">Glossary</a> · <a href="../lessons/0001-what-actually-happens-when-you-run-a-model.html">Back to Lesson 0001</a></p>
+  </div>
+</article>
+</body>
+</html>

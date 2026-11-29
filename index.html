@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A read-first, build-second course for understanding and building LLM inference engines.">
+<title>LLM Engine Lab — learn the engine, then build it</title>
+<link rel="stylesheet" href="assets/course.css">
+</head>
+<body>
+<article class="lesson">
+
+  <section class="home-hero">
+    <p class="eyebrow">LLM Engine Lab · a read-first, build-second course</p>
+    <h1>From running models<br>to building the engine.</h1>
+    <p class="lede">A self-paced journey through what <em>actually</em> happens inside llama.cpp, Ollama, and LM Studio — from a checkpoint file on disk, through attention and quantization, to a working engine you wrote yourself.</p>
+    <div class="home-actions">
+      <a class="btn" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Start Lesson 0001 →</a>
+      <a class="btn secondary" href="reference/the-one-law.html">Printable: the one law</a>
+    </div>
+  </section>
+
+  <div class="course-path" aria-label="Course phases">
+    <div><strong>0</strong>Foundations</div>
+    <div><strong>1</strong>Read llama2.c</div>
+    <div><strong>2</strong>Core concepts</div>
+    <div><strong>3</strong>Build in NumPy</div>
+    <div><strong>4</strong>Port to C</div>
+    <div><strong>5</strong>Real features</div>
+    <div><strong>6</strong>Contribute</div>
+  </div>
+
+  <div class="home-grid">
+    <section class="home-card">
+      <p class="tag">Lesson 0001 · ~20 minutes</p>
+      <h3>What actually happens when you run a model?</h3>
+      <p>A model is a file of numbers. A generation loop turns those numbers into text. A memory-bandwidth formula tells you whether it will fit — and how fast — before you download it.</p>
+      <p>Includes: checkpoint anatomy visual, probability bars, a step-through generation loop, a live speed calculator, and a six-question quiz.</p>
+      <p><a class="more" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Open the lesson →</a></p>
+    </section>
+
+    <section class="home-card">
+      <p class="tag">Reference card</p>
+      <h3>The One Law</h3>
+      <p><strong>tokens/sec ≈ bandwidth ÷ bytes per token.</strong></p>
+      <p>The size ladder (fp32 → int4), your three machines’ numbers, MoE’s total-vs-active trick, and why a 4 GB GPU is always on the edge.</p>
+      <p><a class="more" href="reference/the-one-law.html">Open the printable card →</a></p>
+    </section>
+  </div>
+
+  <h2>Where the course is</h2>
+  <p>The lessons above are the interactive layer. The written syllabus lives in the repository — readable from a phone through GitHub’s Markdown viewer:</p>
+  <ul>
+    <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/README.md">README — how the lab works</a></li>
+    <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/ROADMAP.md">Roadmap — every phase and its exit criteria</a></li>
+    <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/MISSION.md">Mission — the concrete goal behind the course</a></li>
+    <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/tree/main/phase-0-foundations">Phase 0 — foundations</a></li>
+  </ul>
+
+  <p class="aside">More lessons will be added here as the course progresses. The course is built around two real machines: a Ryzen 7 5800H + GTX 1650 (4 GB) laptop and a 16 GB Mac M2. No server, no cloud, no magic.</p>
+
+  <div class="footer-nav">
+    <p>Read-first. Build-second. Measure-everything.</p>
+    <p class="cite">Source and full curriculum: <a href="https://github.com/Anupam-Sing-h/llm-engine-lab">github.com/Anupam-Sing-h/llm-engine-lab</a></p>
+  </div>
+</article>
+</body>
+</html>
