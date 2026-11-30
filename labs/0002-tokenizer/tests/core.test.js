@@ -34,4 +34,12 @@ assert.deepEqual(traced.symbols, ["lower"]);
 assert.equal(traced.trace[0].pair.join("+"), "l+o");
 assert.ok(traced.trace.some(step => step.rank === 5 && step.pair.join("+") === "lowe+r"));
 
+assert.equal(new Set(BpeCore.BYTE_SYMBOLS).size, 256, "byte alphabet is a bijection");
+for (let b = 0; b < 256; b++) {
+  assert.deepEqual(BpeCore.symbolBytes(BpeCore.BYTE_SYMBOLS[b]), [b]);
+}
+assert.deepEqual(BpeCore.bpeWithTrace(["a", "a", "a"], [["a", "a"]]).symbols, ["aa", "a"]);
+assert.equal(BpeCore.encodeToy("", []).tokenCount, 0);
+assert.equal(BpeCore.encodeToy("", []).text, "");
+
 console.log("BPE core tests passed");

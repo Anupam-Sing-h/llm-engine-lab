@@ -9,7 +9,7 @@
 <body>
 <article class="lesson">
 
-  <p class="eyebrow">Lesson 0002 · maps to <a href="../phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a> · 45–60 minutes + optional 1–2 hour build lab</p>
+  <p class="eyebrow">Lesson 0002 · maps to <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a> · 45–60 minutes + optional 1–2 hour build lab</p>
   <h1>The tokenizer:<br>where text becomes numbers</h1>
   <p class="lede">The model never sees your words. It sees integers. This lesson builds the translator between the two — from Unicode code points, through UTF-8 bytes and BPE merges, to token IDs — and shows you why that translator causes half the weirdness people blame on “the AI.”</p>
 
@@ -148,7 +148,7 @@
       <p><strong>Base:</strong> all 256 UTF-8 bytes.</p>
       <p><strong>Boundaries:</strong> regex pre-tokenization.</p>
       <p><strong>Unknowns:</strong> none for valid Unicode.</p>
-      <p><strong>Tell:</strong> visible <code>Ġ</code>, <code>Ċ</code> symbols.</p>
+      <p><strong>GPT-2-style display:</strong> vocabulary files may show <code>Ġ</code>, <code>Ċ</code>. Not all byte-level tokenizers use this convention; some show base bytes as <code>&lt;0xNN&gt;</code>.</p>
     </section>
     <section class="family-card">
       <h4>SentencePiece</h4>
@@ -197,7 +197,7 @@
 
   <h3>Chat templates are printf for tokens</h3>
   <pre><code>&lt;|system|&gt;{system_message}&lt;|user|&gt;{user_message}&lt;|assistant|&gt;</code></pre>
-  <p>The engine renders this template, then tokenizes the result with special-token parsing enabled for the trusted markers. The template is model-specific metadata; in GGUF you will find keys such as <code>tokenizer.chat_template</code>. A “the model ignores my system prompt” bug is often a template/tokenizer mismatch, not a reasoning failure.</p>
+  <p>The safe implementation does <strong>not</strong> concatenate everything and then parse the whole string. It inserts each trusted marker directly, tokenizes the system message with special-token parsing disabled, inserts the next trusted marker, tokenizes the user message with parsing disabled, and so on. That way marker-like user text stays ordinary. The template is model-specific metadata; in GGUF you will find keys such as <code>tokenizer.chat_template</code>. A “the model ignores my system prompt” bug is often a template/tokenizer mismatch, not a reasoning failure.</p>
 
   <h2>8 · Connect this to the engine you will read</h2>
   <p>In Phase 1 you will open Karpathy’s <code>run.c</code>. Its tokenizer is deliberately small:</p>
@@ -212,10 +212,10 @@
 
   <h2>9 · Build lab: your own byte-level BPE</h2>
   <p>Now turn recognition into skill. The lab has a complete reference, a stub for your implementation, and tests.</p>
-  <div class="lab-file"><strong>Start here:</strong> <a href="../labs/0002-tokenizer/README.md">labs/0002-tokenizer/README.md</a> — experiments, commands, debugging checklist, exit criteria.</div>
+  <div class="lab-file"><strong>Start here:</strong> <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0002-tokenizer/README.md">labs/0002-tokenizer/README.md</a> — experiments, commands, debugging checklist, exit criteria.</div>
   <div class="lab-file"><strong>Your workspace:</strong> <code>labs/0002-tokenizer/work/tokenizer.py</code> — four milestones: pairs/merge, training, encode/decode, save/load.</div>
   <div class="lab-file"><strong>Answer key:</strong> <code>labs/0002-tokenizer/reference/tiny_bpe.py</code> — open only after attempting each function.</div>
-  <div class="lab-file"><strong>Proof:</strong> <code>labs/0002-tokenizer/tests/</code> — twelve Python tests (tokenizer behavior + lesson-page integrity) plus Node tests for the browser’s BPE core.</div>
+  <div class="lab-file"><strong>Proof:</strong> <code>labs/0002-tokenizer/tests/</code> — seventeen Python tests (tokenizer behavior + lesson-page integrity), Node tests for the BPE and special-token cores, and an Edge/Chrome security/mobile smoke test.</div>
 
   <p>Quickstart from the repository root:</p>
   <pre><code>py -3 labs/0002-tokenizer/reference/tiny_bpe.py train --corpus labs/0002-tokenizer/corpus.txt --merges 100 --save labs/0002-tokenizer/tokenizer.json
@@ -252,7 +252,7 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
   <div class="footer-nav">
     <p><strong>Next:</strong> Lesson 0003 — softmax and sampling: how 32,000 scores become one next token (temperature, top-k, top-p, and why greedy loops).</p>
     <p><strong>Stuck?</strong> Ask me. Tell me which lab or quiz question broke — that is exactly the signal I use to decide what to re-teach.</p>
-    <p><a href="../lessons/0001-what-actually-happens-when-you-run-a-model.html">Previous lesson</a> · <a href="../MISSION.md">Mission</a> · <a href="../ROADMAP.md">Roadmap</a> · <a href="../GLOSSARY.md">Glossary</a> · <a href="../reference/tokenizer-cheatsheet.html">Printable tokenizer card</a> · <a href="../phase-2-core-concepts/01-tokenization.md">Deeper written version</a> · record your lab results in <a href="../LOG.md">LOG.md</a>.</p>
+    <p><a href="../lessons/0001-what-actually-happens-when-you-run-a-model.html">Previous lesson</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/MISSION.md">Mission</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/ROADMAP.md">Roadmap</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/GLOSSARY.md">Glossary</a> · <a href="../reference/tokenizer-cheatsheet.html">Printable tokenizer card</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Deeper written version</a> · record your lab results in <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md">LOG.md</a>.</p>
   </div>
 </article>
 
@@ -260,6 +260,7 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
 <script src="../assets/bpe-core.js"></script>
 <script src="../assets/byte-lab.js"></script>
 <script src="../assets/bpe-playground.js"></script>
+<script src="../assets/special-token-core.js"></script>
 <script src="../assets/special-token-lab.js"></script>
 <script src="../assets/tokenizer-forensics.js"></script>
 <script src="../assets/quiz.js"></script>
@@ -267,14 +268,14 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
   LabQuiz.mount(document.getElementById("warmup"), [
     {
       q: "A model checkpoint file mostly contains:",
-      options: ["Millions of arranged float numbers", "An engine plus training data", "Grammar rules stored as code", "Compressed text of many books"],
-      correct: 0,
+      options: ["An engine plus training data", "Millions of arranged float numbers", "Grammar rules stored as code", "Compressed text of many books"],
+      correct: 1,
       why: "The checkpoint is an array of weights plus a small header. The tokenizer and engine are separate artifacts that know how to use those numbers."
     },
     {
       q: "One forward pass returns:",
-      options: ["One probability per vocabulary token", "The complete finished response text", "A single character, nothing further", "Updated memory of your conversation"],
-      correct: 0,
+      options: ["The complete finished response text", "A single character, nothing further", "One probability per vocabulary token", "Updated memory of your conversation"],
+      correct: 2,
       why: "The model outputs scores over its vocabulary. The sampler picks an ID; the decoder turns that ID into text."
     },
     {
@@ -293,20 +294,20 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
   LabQuiz.mount(document.getElementById("final-quiz"), [
     {
       q: "A token is best described as:",
-      options: ["A learned subword or byte", "Always one complete dictionary word", "A single Unicode character only", "A floating point model parameter"],
-      correct: 0,
+      options: ["Always one complete dictionary word", "A single Unicode character only", "A floating point model parameter", "A learned subword or byte"],
+      correct: 3,
       why: "A token is a learned chunk. It may be a common word, a subword, punctuation, whitespace, or a single byte."
     },
     {
       q: "Byte-level BPE avoids unknown characters because:",
-      options: ["Every possible byte has coverage", "It memorizes every known word", "It deletes unsupported input text", "It converts all text to ASCII"],
-      correct: 0,
+      options: ["It memorizes every known word", "Every possible byte has coverage", "It deletes unsupported input text", "It converts text to ASCII"],
+      correct: 1,
       why: "The base vocabulary contains all 256 byte values. Any valid UTF-8 string can be represented, at worst one token per byte."
     },
     {
       q: "During BPE training, engineers repeatedly merge:",
-      options: ["The most frequent adjacent symbol pair", "The rarest adjacent symbol pair instead", "The longest word found in text", "The first two vocabulary entries only"],
-      correct: 0,
+      options: ["The rarest adjacent symbol pair instead", "The longest word found in text", "The most frequent adjacent symbol pair", "The first two vocabulary entries only"],
+      correct: 2,
       why: "Training counts adjacent pairs across the pre-tokenized corpus and merges the most frequent one, then recounts."
     },
     {
@@ -317,44 +318,44 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
     },
     {
       q: "GPT-2 displays a space byte as:",
-      options: ["The visible symbol Ġ", "An ordinary blank character", "The special token EOS", "The unknown token marker"],
-      correct: 0,
+      options: ["An ordinary blank character", "The special token EOS", "The unknown token marker", "The visible symbol Ġ"],
+      correct: 3,
       why: "GPT-2 maps byte 0x20 to Ġ so whitespace can be represented visibly in vocabulary and merge files."
     },
     {
       q: "SentencePiece usually represents whitespace using:",
-      options: ["The meta symbol ▁", "The hash marker ##", "The control token EOS", "The byte value zero"],
-      correct: 0,
+      options: ["The hash marker ##", "The meta symbol ▁", "The control token EOS", "The byte value zero"],
+      correct: 1,
       why: "SentencePiece escapes whitespace as ▁ before segmentation, which makes whitespace explicit and detokenization unambiguous."
     },
     {
       q: "A chat template primarily inserts:",
-      options: ["Role markers and structural tokens", "Additional model weights and tensors", "New vocabulary entries during chat", "Quantization scales for every token"],
-      correct: 0,
+      options: ["Additional model weights and tensors", "New vocabulary entries during chat", "Role markers and structural tokens", "Quantization scales for every token"],
+      correct: 2,
       why: "A chat template renders trusted role/control markers around message content before tokenization."
     },
     {
       q: "Parsing special tokens in user text can:",
-      options: ["Let literal text become instructions", "Make every token use fewer bytes", "Increase the model parameter count", "Guarantee perfect factual answers"],
+      options: ["Let literal text become instructions", "Make tokens use fewer bytes", "Increase the model parameter count", "Guarantee factual answers every time"],
       correct: 0,
       why: "A reserved marker becomes a control token, not ordinary text. That can forge a role boundary, which is why safe tokenizers reject it by default."
     },
     {
       q: "Why can one emoji cost several tokens?",
-      options: ["Its UTF-8 encoding uses bytes", "Emoji never appear in training", "Tokenizers only accept ASCII text", "Each pixel becomes a token"],
-      correct: 0,
+      options: ["Emoji never appear in training", "Tokenizers only accept ASCII text", "Each pixel becomes a token", "Its UTF-8 encoding uses bytes"],
+      correct: 3,
       why: "An emoji is one code point but usually four UTF-8 bytes. Without a learned merge, those bytes can become four base tokens."
     },
     {
       q: "Why does a trailing space sometimes matter?",
-      options: ["Whitespace can belong to tokens", "Spaces retrain the model weights", "Spaces are always special instructions", "Spaces change the quantization format"],
-      correct: 0,
+      options: ["Spaces retrain the model weights", "Whitespace can belong to tokens", "Spaces are always special instructions", "Spaces change the quantization format"],
+      correct: 1,
       why: "Space+word chunks are common tokens. A visible trailing space may change the byte sequence and therefore the IDs."
     },
     {
       q: "The llama2.c tokenizer approximates BPE using:",
-      options: ["Greedy longest vocabulary string matching", "A trained neural routing network", "Random subword sampling each request", "Word dictionary lookup without fragments"],
-      correct: 0,
+      options: ["A trained neural routing network", "Random subword sampling each request", "Greedy longest vocabulary string matching", "Word dictionary lookup without fragments"],
+      correct: 2,
       why: "run.c tries the longest matching vocabulary string at each position. Karpathy calls it fake BPE; production engines load the real tokenizer."
     },
     {

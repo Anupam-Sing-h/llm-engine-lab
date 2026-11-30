@@ -43,7 +43,7 @@
   <h2>Recognize the family</h2>
   <table>
     <tr><th>Family</th><th>Examples</th><th>Tell</th><th>Unknowns</th></tr>
-    <tr><td>Byte-level BPE</td><td>GPT-2, cl100k/o200k, Llama 3</td><td>Ġ / Ċ symbols; 256-byte base</td><td>None for valid Unicode</td></tr>
+    <tr><td>Byte-level BPE</td><td>GPT-2, cl100k/o200k, Llama 3</td><td>256-byte base; GPT-2-style files may display Ġ / Ċ</td><td>None for valid Unicode</td></tr>
     <tr><td>SentencePiece</td><td>Llama 1/2, T5</td><td>▁ marker; tokenizer.model</td><td>Normalized text is representable</td></tr>
     <tr><td>WordPiece</td><td>BERT</td><td>## continuation pieces</td><td>[UNK] exists</td></tr>
   </table>
@@ -72,7 +72,7 @@ py -3 labs/0002-tokenizer/reference/tiny_bpe.py encode --model labs/0002-tokeniz
 py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></pre>
 
   <div class="footer-nav">
-    <p class="cite"><a href="../lessons/0002-the-tokenizer.html">Back to Lesson 0002</a> · <a href="../labs/0002-tokenizer/README.md">Build lab</a> · <a href="../GLOSSARY.md">Glossary</a></p>
+    <p class="cite"><a href="../lessons/0002-the-tokenizer.html">Back to Lesson 0002</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0002-tokenizer/README.md">Build lab</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/GLOSSARY.md">Glossary</a></p>
   </div>
 </article>
 </body>

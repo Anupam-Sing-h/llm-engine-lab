@@ -15,7 +15,7 @@ window.ByteLab = (function () {
       '  <button type="button" data-preset="é">e + combining accent</button>' +
       '</div>' +
       '<label class="field-label" for="byte-input">Text</label>' +
-      '<textarea id="byte-input" rows="2" spellcheck="false">A é ह 🙂 é</textarea>' +
+      '<textarea id="byte-input" rows="2" maxlength="2000" spellcheck="false">A é ह 🙂 é</textarea>' +
       '<div class="widget-actions"><button type="button" id="byte-run">Visualize bytes</button></div>' +
       '<div id="byte-metrics" class="metric-row"></div>' +
       '<div id="byte-output"></div>' +

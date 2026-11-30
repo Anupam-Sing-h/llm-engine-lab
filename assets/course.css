@@ -257,8 +257,11 @@ summary { cursor: pointer; font-weight: 600; font-family: ui-sans-serif, sans-se
 .control-chip {
   display: inline-flex; flex-direction: column; padding: .25rem .45rem;
   border-radius: 6px; font-family: Consolas, monospace; font-size: .78rem; border: 1px solid var(--rule);
+  max-width: 100%; min-width: 0;
 }
+.control-chip strong { overflow-wrap: anywhere; word-break: break-word; }
 .control-chip small { font-size: .6rem; margin-top: .08rem; opacity: .8; }
+.final-token, .bpe-symbol { max-width: 100%; overflow-wrap: anywhere; }
 .control-chip.special { background: #f9e9e7; border-color: var(--bad); color: var(--bad); }
 .control-chip.ordinary { background: #fff; color: var(--ink); }
 .security-callout { padding: .65rem .8rem; border-radius: 8px; font-size: .86rem; margin: .7rem 0; }

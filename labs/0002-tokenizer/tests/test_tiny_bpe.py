@@ -38,6 +38,20 @@ class TinyBPETests(unittest.TestCase):
         self.assertEqual(model.encode("abc"), [256, 99])
         self.assertEqual(model.decode([256, 99]), "abc")
 
+    def test_overlapping_pair_merges_left_to_right(self):
+        self.assertEqual(merge_word([1, 1, 1], 1, 1, 99), (99, 1))
+
+    def test_empty_corpus_and_input(self):
+        model = TinyBPE.train("", num_merges=20)
+        self.assertEqual(model.merges, [])
+        self.assertEqual(model.encode(""), [])
+        self.assertEqual(model.decode([]), "")
+
+    def test_incomplete_utf8_is_rejected(self):
+        model = TinyBPE.train("anything", num_merges=0)
+        with self.assertRaises(UnicodeDecodeError):
+            model.decode([0xF0])  # one byte of a four-byte emoji
+
     def test_training_is_deterministic(self):
         corpus = "low lower lowest newest widest. " * 20
         a = TinyBPE.train(corpus, num_merges=30)

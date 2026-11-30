@@ -18,7 +18,7 @@ window.BpePlayground = (function () {
       '<h4>BPE merge playground</h4>' +
       '<p class="widget-sub">A hand-authored merge table, real BPE encoding logic. Change the number of merge rules and watch token count move.</p>' +
       '<label class="field-label" for="bpe-input">Text</label>' +
-      '<input id="bpe-input" type="text" value="lower lowest newest widest" spellcheck="false">' +
+      '<input id="bpe-input" type="text" maxlength="300" value="lower lowest newest widest" spellcheck="false">' +
       '<div class="bpe-controls">' +
       '  <label class="check-label"><input id="bpe-pre" type="checkbox" checked> Pre-tokenize first</label>' +
       '  <label class="range-label" for="bpe-limit">Use first <strong id="bpe-limit-label">' + window.BpeCore.TOY_MERGES.length + '</strong> merge rules</label>' +

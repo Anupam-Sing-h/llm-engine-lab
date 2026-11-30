@@ -1,6 +1,7 @@
 """Static smoke checks for the Lesson 0002 HTML page."""
 from __future__ import annotations
 
+import re
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
@@ -49,6 +50,7 @@ class LessonPageTests(unittest.TestCase):
             "../assets/bpe-core.js",
             "../assets/byte-lab.js",
             "../assets/bpe-playground.js",
+            "../assets/special-token-core.js",
             "../assets/special-token-lab.js",
             "../assets/tokenizer-forensics.js",
             "../assets/quiz.js",
@@ -61,6 +63,35 @@ class LessonPageTests(unittest.TestCase):
                 continue
             target = (LESSON.parent / href.split("#", 1)[0]).resolve()
             self.assertTrue(target.exists(), f"missing local target: {href}")
+
+    def test_markdown_links_use_github_renderer(self) -> None:
+        pages = [
+            LESSON,
+            ROOT / "lessons" / "0001-what-actually-happens-when-you-run-a-model.html",
+            ROOT / "reference" / "tokenizer-cheatsheet.html",
+        ]
+        found = 0
+        for page in pages:
+            text = page.read_text(encoding="utf-8")
+            for href in re.findall(r'href="([^"]+\.md)"', text):
+                found += 1
+                self.assertTrue(
+                    href.startswith("https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/"),
+                    f"Pages would serve raw Markdown for {page.name}: {href}",
+                )
+        self.assertGreater(found, 0, "expected documentation links")
+
+    def test_quiz_answers_are_distributed_and_equal_length(self) -> None:
+        matches = re.findall(r"options: \[([^\n]*)\],\n      correct: (\d+),", self.html)
+        self.assertEqual(len(matches), 15)
+        correct_positions = [int(correct) for _, correct in matches]
+        self.assertGreater(len(set(correct_positions)), 1, "correct answers must not all be first")
+        for options_text, correct in matches:
+            options = re.findall(r'"([^"]*)"', options_text)
+            self.assertEqual(len(options), 4)
+            self.assertTrue(0 <= int(correct) < 4)
+            lengths = [len(option.split()) for option in options]
+            self.assertEqual(len(set(lengths)), 1, f"unequal option lengths: {options}")
 
 
 if __name__ == "__main__":

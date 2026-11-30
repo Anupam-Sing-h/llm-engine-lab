@@ -14,9 +14,12 @@ From the repository root:
 py -3 labs/0002-tokenizer/reference/tiny_bpe.py train --corpus labs/0002-tokenizer/corpus.txt --merges 100 --save labs/0002-tokenizer/tokenizer.json
 py -3 labs/0002-tokenizer/reference/tiny_bpe.py encode --model labs/0002-tokenizer/tokenizer.json --text "the tiny tokenizer learns useful pieces. नमस्ते 🙂"
 py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"
+node labs/0002-tokenizer/tests/core.test.js
+node labs/0002-tokenizer/tests/special-token-core.test.js
+py -3 labs/0002-tokenizer/tests/browser_smoke.py  # optional: needs Edge or Chrome
 ```
 
-The encode command prints IDs, decoded pieces, and the round-tripped text. The tests prove the important properties.
+The encode command prints IDs, decoded pieces, and the round-tripped text. The Python tests prove the tokenizer and lesson-page properties; the Node tests prove the browser lesson’s pure BPE and special-token cores.
 
 ### Route B — implement it yourself (1–2 hours)
 
@@ -29,10 +32,14 @@ Open [`work/tokenizer.py`](work/tokenizer.py). It has the same public API as the
 | M3 | `encode`, `decode`, `token_bytes` | Apply merge ranks; concatenate token bytes; decode UTF-8 |
 | M4 | `save`, `load` | Persist the merge table and byte vocabulary as JSON |
 
-After each milestone:
+After each milestone, run only the checks that are now possible:
 
 ```powershell
-py -3 labs/0002-tokenizer/work/check_your_work.py
+py -3 labs/0002-tokenizer/work/check_your_work.py --milestone 1  # after M1
+py -3 labs/0002-tokenizer/work/check_your_work.py --milestone 2  # after M2
+py -3 labs/0002-tokenizer/work/check_your_work.py --milestone 3  # after M3
+py -3 labs/0002-tokenizer/work/check_your_work.py --milestone 4  # after M4
+py -3 labs/0002-tokenizer/work/check_your_work.py --milestone all # final
 ```
 
 Only open [`reference/tiny_bpe.py`](reference/tiny_bpe.py) after attempting the corresponding function. Compare line by line; the reference is an answer key, not a transcription target.

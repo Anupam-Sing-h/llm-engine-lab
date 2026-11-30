@@ -70,10 +70,10 @@ window.TokenizerForensics = (function () {
         return '<section class="case-card">' +
           '<h5>' + (i + 1) + '. ' + esc(c.title) + '</h5>' +
           '<div class="case-text">' + esc(c.text) + '</div>' +
-          '<label class="field-label">Your prediction: where will it split, and why?</label>' +
-          '<input type="text" class="case-prediction" placeholder="Write a guess before revealing…">' +
-          '<button type="button" class="reveal-btn" data-case="' + i + '">Reveal one plausible split</button>' +
-          '<div class="case-answer" id="case-answer-' + i + '" hidden>' +
+          '<label class="field-label" for="case-prediction-' + i + '">Your prediction: where will it split, and why?</label>' +
+          '<input id="case-prediction-' + i + '" type="text" maxlength="300" class="case-prediction" placeholder="Write a guess before revealing…">' +
+          '<button type="button" class="reveal-btn" data-case="' + i + '" aria-expanded="false" aria-controls="case-answer-' + i + '">Reveal one plausible split</button>' +
+          '<div class="case-answer" id="case-answer-' + i + '" role="region" aria-label="Explanation for case ' + (i + 1) + '" hidden>' +
             '<div class="case-segments">' + c.segments.map(function (s) { return '<span>' + esc(s) + '</span>'; }).join("") + '</div>' +
             '<p class="case-bytes">' + esc(c.bytes) + '</p>' +
             '<p>' + esc(c.why) + '</p>' +
@@ -85,6 +85,7 @@ window.TokenizerForensics = (function () {
       btn.addEventListener("click", function () {
         var answer = el.querySelector("#case-answer-" + btn.dataset.case);
         answer.hidden = !answer.hidden;
+        btn.setAttribute("aria-expanded", String(!answer.hidden));
         btn.textContent = answer.hidden ? "Reveal one plausible split" : "Hide explanation";
       });
     });
