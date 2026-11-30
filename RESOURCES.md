@@ -9,7 +9,15 @@ Curated, verified sources. Knowledge for lessons is drawn from here, not from my
 - [Video: "Let's build GPT: from scratch, in code, spelled out" — Andrej Karpathy](https://www.youtube.com/watch?v=kCc8FmEb1nY)
   Builds a GPT in PyTorch, every line explained. Use for: Phase 0–2 concepts (attention, forward pass). Best watched *after* the lab's own version exists in your head — then it's a review, not a spoiler.
 - [Video: "Let's build the GPT Tokenizer" — Andrej Karpathy](https://www.youtube.com/watch?v=zduSFxRajkE)
-  Byte-pair encoding from scratch, plus every tokenizer pathology (spacing, spelling, arithmetic). Use for: primary source for Phase 2 doc 01.
+  Byte-pair encoding from scratch, plus every tokenizer pathology (spacing, spelling, arithmetic). Use for: primary source for Lesson 0002 and Phase 2 doc 01.
+- [Code: OpenAI GPT-2 `encoder.py`](https://github.com/openai/gpt-2/blob/master/src/encoder.py)
+  The canonical readable byte-level BPE implementation: `bytes_to_unicode`, merge ranks, regex pre-tokenization, encode/decode. Use for: checking the browser BPE lab and the Python lab against production logic.
+- [Code: OpenAI tiktoken `core.py`](https://github.com/openai/tiktoken/blob/main/tiktoken/core.py)
+  Production BPE plus explicit special-token safety (`allowed_special`, `disallowed_special`, `encode_ordinary`). Use for: Lesson 0002’s control-token security section.
+- [Paper: "SentencePiece" — Kudo & Richardson, 2018](https://arxiv.org/abs/1808.06226)
+  Raw-sentence training, Unicode normalization, the ▁ whitespace marker, BPE and Unigram segmentation. Use for: the Llama-style tokenizer family and the difference between a library and an algorithm.
+- [Course: Hugging Face LLM Course — Byte-Pair Encoding](https://huggingface.co/learn/llm-course/en/chapter6/5)
+  A second full BPE implementation with the `hug/pug/pun/bun` worked example. Use for: a beginner-friendly cross-check after building the lab tokenizer.
 - [Repo: karpathy/llama2.c](https://github.com/karpathy/llama2.c)
   ~700 lines of C: a complete inference engine — loader, tokenizer, forward pass, sampler. Use for: the Phase 1 read-first subject and Phase 3/4 build reference. The README is itself a lesson.
 - [Video series: "But what is a GPT?" and the attention chapters — 3Blue1Brown](https://www.youtube.com/watch?v=wjZofJX0v4M)

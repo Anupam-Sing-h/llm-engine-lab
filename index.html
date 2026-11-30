@@ -15,8 +15,9 @@
     <h1>From running models<br>to building the engine.</h1>
     <p class="lede">A self-paced journey through what <em>actually</em> happens inside llama.cpp, Ollama, and LM Studio — from a checkpoint file on disk, through attention and quantization, to a working engine you wrote yourself.</p>
     <div class="home-actions">
-      <a class="btn" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Start Lesson 0001 →</a>
-      <a class="btn secondary" href="reference/the-one-law.html">Printable: the one law</a>
+      <a class="btn" href="lessons/0002-the-tokenizer.html">Open latest: Lesson 0002 →</a>
+      <a class="btn secondary" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Start from Lesson 0001</a>
+      <a class="btn secondary" href="reference/tokenizer-cheatsheet.html">Tokenizer field guide</a>
     </div>
   </section>
 
@@ -32,10 +33,18 @@
 
   <div class="home-grid">
     <section class="home-card">
+      <p class="tag">Lesson 0002 · latest · 45–60 min + lab</p>
+      <h3>The tokenizer: where text becomes numbers</h3>
+      <p>Unicode code points, UTF-8 bytes, BPE training vs encoding, special tokens, chat templates, and why spaces, emoji, Hindi, and code split differently.</p>
+      <p>Includes four interactive labs and a build-your-own Python BPE tokenizer with tests.</p>
+      <p><a class="more" href="lessons/0002-the-tokenizer.html">Open Lesson 0002 →</a></p>
+    </section>
+
+    <section class="home-card">
       <p class="tag">Lesson 0001 · ~20 minutes</p>
       <h3>What actually happens when you run a model?</h3>
       <p>A model is a file of numbers. A generation loop turns those numbers into text. A memory-bandwidth formula tells you whether it will fit — and how fast — before you download it.</p>
-      <p>Includes: checkpoint anatomy visual, probability bars, a step-through generation loop, a live speed calculator, and a six-question quiz.</p>
+      <p>Includes: checkpoint anatomy visual, probability bars, a step-through generation loop, a live speed calculator, and quizzes.</p>
       <p><a class="more" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Open the lesson →</a></p>
     </section>
 
@@ -45,6 +54,14 @@
       <p><strong>tokens/sec ≈ bandwidth ÷ bytes per token.</strong></p>
       <p>The size ladder (fp32 → int4), your three machines’ numbers, MoE’s total-vs-active trick, and why a 4 GB GPU is always on the edge.</p>
       <p><a class="more" href="reference/the-one-law.html">Open the printable card →</a></p>
+    </section>
+
+    <section class="home-card">
+      <p class="tag">Reference + build lab</p>
+      <h3>Tokenizer field guide</h3>
+      <p>The pipeline, byte examples, BPE train/encode split, tokenizer families, special-token safety, and a real-world debugging checklist.</p>
+      <p>Then build a byte-level BPE tokenizer from scratch in Python — reference, stubs, corpus, and tests included.</p>
+      <p><a class="more" href="reference/tokenizer-cheatsheet.html">Open the field guide →</a> · <a class="more" href="https://github.com/Anupam-Sing-h/llm-engine-lab/tree/main/labs/0002-tokenizer">Open the lab</a></p>
     </section>
   </div>
 

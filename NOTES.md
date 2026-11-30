@@ -9,6 +9,7 @@ User preferences and working notes for designing lessons. Update as new preferen
 - **Quizzes:** all answer options the same word count (per the teach skill) so formatting gives no clues; feedback immediate.
 - **Lessons map to curriculum phases.** Each lesson footer links its phase doc; the phase exit criteria in ROADMAP.md still govern progression. Lesson numbering is independent of phase numbering.
 - **6–10 h/week.** One lesson ≈ 15–25 min + a hands-on drill. Alternate lesson days with lab days (Phase 1 build/run work).
+- **Depth preference (confirmed 2026-11-30):** the user explicitly asked not to hold back and welcomes extra material that improves understanding. Lessons may run 45–60 minutes plus an optional 1–2 hour build lab; keep a clear core path and mark stretches so working memory is still protected.
 - **Spacing and retrieval:** every quiz says "retry the misses tomorrow"; later lessons begin with 2–3 retrieval questions from earlier lessons.
 
 ## Workspace decisions
@@ -17,5 +18,6 @@ User preferences and working notes for designing lessons. Update as new preferen
 
 ## Open threads / to watch
 - If the C-newcomer gap shows up during Phase 1 exercises, insert a "reading C for Python people" mini-lesson before Phase 4 (the C port).
-- Lesson 0002 candidate: the tokenizer (matches Phase 2 doc 01 + Karpathy's tokenizer video).
+- Lesson 0002 completed: tokenizer, with UTF-8 lab, BPE playground, special-token lab, forensics cards, Python build lab, tests, and printable field guide.
+- Lesson 0003 candidate: softmax + sampling (temperature, top-k, top-p, greedy loops) — maps to Phase 2 doc 03 and reuses the quiz/stepper components.
 - Their GTX 1650 + iGPU machine means the offload lesson can use their own measured `-ngl` sweep — collect those numbers when Phase 5 starts.

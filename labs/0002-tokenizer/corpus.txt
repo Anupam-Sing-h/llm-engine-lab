@@ -1,0 +1,16 @@
+the quick brown fox jumps over the lazy dog.
+the tiny tokenizer learns useful pieces from text.
+token token tokens tokenization tokenized
+hello world hello there world of tokens
+lower lower lowest lower lowest
+newest newest widest widest newest
+numbers 123 456 7890 and symbols 2+2=4
+code return value; indentation matters
+spaces and newlines are real data
+नमस्ते दुनिया
+🙂 emoji and accents é café
+the engine reads integers, not letters.
+the tokenizer turns text into integers.
+the decoder turns integers back into text.
+byte level encoding can represent every valid Unicode character.
+merge rules compress common adjacent symbol pairs.
