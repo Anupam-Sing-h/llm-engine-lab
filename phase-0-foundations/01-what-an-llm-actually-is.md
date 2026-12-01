@@ -1,67 +1,52 @@
 # 01 — What an LLM actually is
 
-Strip away the product and the UI. A language model is:
+> **A language model uses learned weights to score possible next tokens. Each input token ID selects a row of weights called an embedding.**
 
-> **A file of numbers (weights) plus a rule for multiplying those numbers by other numbers (tokens) to produce a probability distribution over the next token.**
-
-That's the entire object. Everything else — Ollama, LM Studio, llama.cpp — is logistics for getting the numbers into memory and running the rule fast.
+An inference engine such as llama.cpp loads those weights, processes the prompt, and generates the reply.
 
 ## 1. The weights are just floats in a row
 
-Open any checkpoint file in a hex editor and you're looking at an array. A 15M-parameter model is (roughly) 15 million `float32` values laid end to end: 4 bytes each, ~60 MB. Nothing else is in there except a small header describing the layout — how many layers, what dimension, where each tensor starts.
+The legacy `stories15M.bin` checkpoint begins with seven 32-bit integers. The loader uses those dimensions to locate blocks of fp32 values. At four bytes per weight, 15 million weights occupy about 60 MB.
 
-"Loading a model" means: read the file, drop those floats into RAM (or VRAM), remember where each tensor begins. That's it. There is no installation, no compilation, no magic at load time.
+In upstream `llama2.c`, the loader maps the checkpoint into memory. Each group of weights, or *tensor*, starts at an offset calculated from the header.
 
 Two corollaries you'll use constantly:
 
 - **Model size ≈ parameters × bytes per weight.** fp32 = 4 bytes, fp16/bf16 = 2, int8 = 1, int4 = 0.5. A 7B model is ~28 GB in fp32, ~14 GB in fp16, ~7 GB at int8, ~3.5 GB at int4. This is why quantization (Phase 2, doc 04) is the central trick of local inference.
-- **The engine doesn't care where the numbers came from.** Same weights + same input + same sampling = same output, on any engine, on any OS, modulo small numerical differences.
+- **Loading and generating use different amounts of memory.** The engine also needs space for the current sequence and its intermediate calculations.
 
-## 2. The forward pass: tokens in, distribution out
+## 2. What the forward pass returns
 
-The model is a pure function:
-
-```
-forward(token ids so far) → probability for every possible next token
-```
-
-Feed it `[1, 15496, 11, 616]` and it returns 32,000 numbers (one per vocab entry), the first few of which might be:
+At the last position of the prompt, the forward pass produces a vector of raw scores called *logits*.
 
 ```
-" Once" 0.31   " Once" 0.19   " The" 0.07   " a" 0.04   ...
+token IDs → model → one logit per vocabulary entry
+logits → softmax → probabilities that sum to 1
 ```
 
-The two things that surprise people the first time:
+Stories15M produces 32,000 logits. A greedy sampler picks the ID with the highest logit. A sampler that draws at random can apply softmax first. The tokenizer decodes the selected ID into a piece of the response.
 
-- **The model has no state.** It doesn't "remember" the conversation in some hidden store. Everything it knows about the conversation is on the input line, as tokens. This is why context windows exist, why prompts get re-sent, and why long chats "forget" — old tokens fall off the input.
-- **The model never outputs text.** It outputs a probability distribution over integers. Turning integers into characters is the tokenizer's job (Phase 2, doc 01), a completely separate, non-magical piece of code.
+The weights stay fixed during generation. The engine keeps keys and values for earlier positions in a **KV cache** so that it can use the prompt again when scoring the next token. The context window limits how many positions are available.
 
 ## 3. The generation loop
 
-Everything an engine does at chat time is this loop:
+Follow the cache through one response. This example uses a tokenizer that prepends a beginning-of-sequence token (BOS).
 
 ```
-tokens = encode(prompt)              # text → integer ids
-append BOS, the "begin" token
-loop:
-    logits = forward(tokens)         # one pass over every weight
-    next   = sample(logits)          # pick one id from the distribution
-    tokens.append(next)
-    print(decode(next))              # id → text, streamed
-    if next == EOS: stop             # "end" token, or length limit reached
+prompt_ids = encode(prompt, add_bos=True)
+logits, cache = prefill(prompt_ids)   # scores at the last prompt position
+while room_for_another_token():
+    next_id = sample(logits)
+    if next_id == EOS: break
+    stream_piece(next_id)             # decode the sampled ID for display
+    logits, cache = forward(next_id, cache)
 ```
 
-Three steps, and each is a whole phase of this lab: `forward` is the transformer (Phase 0 doc 02 + Phase 1), `sample` is temperature/top-p (Phase 2 doc 03), `encode/decode` is the tokenizer (Phase 2 doc 01). There is nothing else. Any feature you see in a real product — streaming, stop words, system prompts, chat templates — is a wrapper around this loop.
+To trace the calculations inside `forward`, read Phase 0 doc 02. Phase 2 doc 03 covers sampling, and Phase 2 doc 01 shows how the tokenizer converts between IDs and text.
 
 ## 4. What "one token" costs
 
-Here is the single most important fact for everything you will build:
-
-> **Generating one token requires multiplying essentially every weight in the model once.**
-
-Each of the 15M (or 7B, or 26B) numbers participates in one multiply-accumulate per token. The arithmetic is trivial for a modern CPU — the *movement* of the weights from RAM to the CPU is the bottleneck. You can do ~2 floating-point ops per weight byte moved. Modern hardware can execute hundreds of ops in the time it takes to deliver one byte from memory.
-
-So tokens/sec is decided by memory bandwidth, not FLOPs:
+When a dense model generates one response, each new token uses nearly all its weights. If the weights fit in memory and reading them takes most of the time, you can estimate the rate:
 
 ```
 tokens/sec ≈ effective memory bandwidth (bytes/sec) ÷ bytes of weights per token
@@ -69,15 +54,15 @@ tokens/sec ≈ effective memory bandwidth (bytes/sec) ÷ bytes of weights per to
 
 Worked example, your machines:
 
-| Setup | Bandwidth (approx, effective) | 15M int8 (~16 MB) | 7B Q4 (~3.8 GB) |
-| --- | --- | --- | --- |
-| Ryzen 7 5800H, DDR4-3200 dual channel | ~35–45 GB/s | ~2,000+ tok/s theory | ~10 tok/s theory |
-| GTX 1650 (GDDR6) | ~150–190 GB/s | — | ~45 tok/s, *if it fits in 4 GB* (it barely doesn't) |
-| Mac M2 unified memory | ~90–100 GB/s | — | ~25 tok/s |
+| Lesson 0001 preset | Assumed effective bandwidth | Ideal 7B int4 weights (3.5 GB) |
+| --- | --- | --- |
+| Ryzen 7 5800H, dual-channel DDR4 | 35 GB/s | 35 ÷ 3.5 = 10 tokens/s |
+| GTX 1650 with 4 GB VRAM | 150 GB/s | The weights use all 3.5 GB of the preset's usable budget. |
+| Mac M2 with 16 GB unified memory | 85 GB/s | 85 ÷ 3.5 ≈ 24 tokens/s |
 
-You will measure real numbers in Phase 1 and 5 and find they're below theory — the gap between theory and measurement is where the actual engineering lives (cache misses, single-thread vs multi-thread, kernel quality).
+Use the numbers as estimates for a single response. Quantization metadata, KV cache traffic, and work buffers affect the rate and how much memory the engine needs. In Phases 1 and 5, compare the estimate with a measurement on your machine.
 
-This one fact also explains everything from Phase 2 doc 05 (why offloading across PCIe is slow), to why MoE models with 26B total but 5.4B *active* parameters run at 5.4B speed while costing 26B of RAM, to why speculative decoding exists (it reuses one bandwidth pass to produce several tokens).
+For a mixture-of-experts model, use the total parameter count to estimate weight storage and the active count to estimate weight traffic per token. At int4, 26B total and 5.4B active give 13 GB to store and about 2.7 GB to read per token, before overhead.
 
 ## 5. Parameter counting (do this on paper)
 
@@ -103,6 +88,6 @@ Answer without looking back:
 
 1. A checkpoint file for a 3B-parameter model at int4 quantization is about how big? (Do the arithmetic aloud.)
 2. Where does a model "store" what you told it five messages ago?
-3. Why did the table above say a 7B Q4 model "barely doesn't fit" in the 1650's 4 GB? What else besides weights needs that memory? (Hint: think forward — what per-token scratch space grows with context?)
+3. The GTX preset gives the engine 3.5 GB of usable VRAM. If the weights take all 3.5 GB, where will the engine keep the keys and values for the next token?
 
 If question 3 stumped you, good — that's the KV cache, and it's Phase 2 doc 02. You now know exactly why it matters.
