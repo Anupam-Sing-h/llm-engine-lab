@@ -55,6 +55,7 @@
 
   <h2>3 · The loop that writes stories</h2>
   <p>The engine encodes the prompt once. During <strong>prefill</strong>, it processes the prompt IDs and stores attention keys and values for each position in a <strong>KV cache</strong>. As each new token arrives, the engine reuses that cache to attend to earlier tokens.</p>
+  <p>Two requests can also share some prefill work when their opening token IDs match. Compare two prompts in <a href="0002-the-tokenizer.html#prefix-reuse">Lesson 0002's prefix reuse lab</a>.</p>
   <p>Step through the first two generated tokens. Before each click, predict which stage comes next. Which stages repeat once the prompt is in the cache?</p>
 
   <div class="widget" id="loop"></div>
@@ -98,6 +99,13 @@
     </ol>
   </details>
 
+  <details>
+    <summary>How much room does a longer prompt need?</summary>
+    <p>Consider a model with 32 layers and 32 attention heads. Suppose every group of four heads shares one set of keys and values. This leaves eight sets to store per layer, a design called <strong>grouped-query attention</strong>. <a href="https://aclanthology.org/2023.emnlp-main.298/">Ainslie and colleagues, EMNLP 2023</a>.</p>
+    <p>At each position, each set stores a key and a value. If each vector has 128 numbers and each number takes two bytes, one position needs <code>32 × 8 × 2 × 128 × 2 = 131,072 bytes</code>. At 4,096 positions, the cache holds 512 MiB for one sequence. A MiB is 1,048,576 bytes.</p>
+    <p>Double the context to 8,192 positions and the cache grows to 1 GiB. The weight size stays the same. This calculation assumes full attention at every layer and counts the stored values before allocator overhead.</p>
+  </details>
+
   <h2>6 · Check what stuck</h2>
   <p class="cite">Retrieval, not review: answer from memory before clicking. Wrong answers here are the most valuable data in this lesson — they tell us what to re-teach.</p>
   <div class="quiz" id="quiz"></div>
@@ -106,6 +114,35 @@
   <h2>Primary source for this lesson</h2>
   <p>Watch <a href="https://www.youtube.com/watch?v=zjkBMFhNj_g">“[1hr Talk] Intro to Large Language Models” — Andrej Karpathy</a> — the best single-hour map of this territory, from the person whose engine this course reads in Phase 1. His “model = parameters file” section will feel like a review of §1 (that’s the point), and his “LLM OS” framing previews where inference engines sit in the whole system.</p>
   <p class="aside">Optional, different angle: <a href="https://www.youtube.com/watch?v=wjZofJX0v4M">3Blue1Brown’s “But what is a GPT?”</a> for geometric intuition, and the <a href="https://github.com/karpathy/llama2.c">llama2.c README</a> for your first honest look at the engine you’ll read in Phase 1.</p>
+
+  <h2>7 · Verify a draft (optional, 8 minutes)</h2>
+  <p>A large model may spend most of a decoding step reading weights. If a smaller <strong>draft model</strong> proposes several tokens, the large <strong>target model</strong> can score their positions together in one forward pass. Each score still depends on the proposed tokens to its left.</p>
+
+  <h3>Where does the dragon story fork?</h3>
+  <p>Start again at <code>One day, a little dragon found a</code>. For this exercise, assume greedy decoding picks the highest-scoring token and that each displayed piece is one token. Read the rows in order. At which row must verification stop, and what can the engine print?</p>
+  <table>
+    <tr><th>Position</th><th>Draft token</th><th>Target's top token given the draft so far</th></tr>
+    <tr><td>1</td><td>magic</td><td>magic</td></tr>
+    <tr><td>2</td><td>box</td><td>box</td></tr>
+    <tr><td>3</td><td>beside</td><td>under</td></tr>
+    <tr><td>4</td><td>the</td><td>the</td></tr>
+  </table>
+  <details>
+    <summary>Reveal the verified continuation</summary>
+    <p>Print <code> magic box under</code>. The first two draft tokens match. At position 3 the target picks <code>under</code>. Discard the remaining draft, including the apparent match at position 4. The target scored that position after <code>beside</code>. The next round must use the accepted history ending in <code>under</code>.</p>
+  </details>
+
+  <h3>Did that round save time?</h3>
+  <p>Suppose an ordinary target step takes 10 ms. Drafting the entire block takes 4 ms, and checking the block takes 14 ms. Compare the two methods for the <em>same three emitted tokens</em>.</p>
+  <details>
+    <summary>Reveal the speed calculation</summary>
+    <p>Three ordinary steps cost 30 ms. Drafting and checking cost 18 ms together, for a speedup of <code>30 / 18 ≈ 1.67×</code>. If the very first token had disagreed, this round would have spent 18 ms to emit one correction that ordinary decoding could produce in 10 ms. These times are hypothetical.</p>
+  </details>
+  <p>The table demonstrates greedy decoding. For random sampling, Leviathan, Kalman, and Matias use the probabilities from both models to decide whether to accept a draft. On rejection, they sample a correction from the probability mass the draft underrepresented. Over repeated draws, this reproduces the target model's output distribution. <a href="https://proceedings.mlr.press/v202/leviathan23a.html">Fast Inference from Transformers via Speculative Decoding (ICML 2023)</a>.</p>
+  <p>Why train a draft on whole paths? Consider two drafts that each match three of four positions in this table. A miss at position 4 leaves three usable draft tokens. A miss at position 1 leaves none. Zou and colleagues train their draft using a measure of how well a proposed path will survive target verification. When reading their results, look for the average accepted length as well as the measured speedup. <a href="https://proceedings.mlr.press/v306/zou26i.html">Variational Speculative Decoding (ICML 2026)</a>.</p>
+
+  <h3>Try a different verification round</h3>
+  <div class="quiz" id="inference-stretch-quiz"></div>
 
   <div class="footer-nav">
     <p><strong>Next:</strong> <a href="0002-the-tokenizer.html">Lesson 0002 — the tokenizer: where text becomes numbers, and why a trailing space changes everything</a> (it maps to <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a>).</p>
@@ -191,6 +228,27 @@
       why: "The new token already has an ID. The engine feeds it back into the forward pass, samples another ID, and decodes it for display."
     }
 
+  ]);
+
+  LabQuiz.mount(document.getElementById('inference-stretch-quiz'), [
+    {
+      q: "A four-token draft first disagrees at position 2. Positions 3 and 4 appear to match. What can this greedy round emit?",
+      options: ["All four draft tokens", "Only the first token", "First token plus correction", "Correction plus remaining draft"],
+      correct: 2,
+      why: "The first token matches. The target supplies the second token. Later scores used the rejected second token as context, so the engine discards those positions."
+    },
+    {
+      q: "A round emits two tokens. Drafting takes 6 ms and verification takes 12 ms. Ordinary decoding takes 8 ms per token. Which time is lower?",
+      options: ["Ordinary by 2 ms", "Speculative by 2 ms", "Ordinary by 4 ms", "Speculative by 4 ms"],
+      correct: 0,
+      why: "Ordinary decoding takes 16 ms for two tokens. Speculative decoding takes 18 ms including the draft, so this round loses 2 ms."
+    },
+    {
+      q: "Two draft models cost the same and make the same number of token errors. Which observation best predicts more usable draft tokens per round?",
+      options: ["Longer average prompt length", "Higher average token ID", "Larger stored embedding table", "Longer average accepted prefix"],
+      correct: 3,
+      why: "Verification keeps consecutive accepted tokens up to the first rejection. Errors later in the block leave a longer usable prefix."
+    }
   ]);
 </script>
 </body>

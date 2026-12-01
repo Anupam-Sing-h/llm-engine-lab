@@ -108,11 +108,50 @@ window.addEventListener("load", function () {
     }
     results.newestAtNine = encodeNewest(9);
     results.newestAtTen = encodeNewest(10);
+
+    function completeQuiz(quiz, answers) {
+      var questions = quiz.querySelectorAll(".q");
+      answers.forEach(function (answer, i) {
+        var button = Array.from(questions[i].querySelectorAll("button.opt")).find(function (candidate) {
+          return candidate.textContent === answer;
+        });
+        button.click();
+      });
+      return quiz.querySelector(".score").textContent;
+    }
+    results.draftQuiz = completeQuiz(inference.getElementById("inference-stretch-quiz"),
+      ["First token plus correction", "Ordinary by 2 ms", "Longer average accepted prefix"]);
+    results.patchQuiz = completeQuiz(tokenizer.getElementById("tokenizer-stretch-quiz"),
+      ["No rule matches those bytes", "Generated UTF-8 bytes per second", "Sixteen patch positions"]);
+
+    var secondPrompt = tokenizer.getElementById("prefix-prompt");
+    var blockSize = tokenizer.getElementById("prefix-block");
+    function reusablePositions() {
+      return Array.from(tokenizer.querySelectorAll("#prefix-ids small")).filter(function (chip) {
+        return chip.textContent.endsWith("reusable");
+      }).length;
+    }
+    results.reusableAtTwo = reusablePositions();
+    blockSize.value = "1";
+    blockSize.dispatchEvent(new Event("change"));
+    results.reusableAtOne = reusablePositions();
+    secondPrompt.value = "newest lowest newest lower";
+    secondPrompt.dispatchEvent(new Event("input"));
+    results.reusableAfterFirstEdit = reusablePositions();
+    secondPrompt.value = "";
+    secondPrompt.dispatchEvent(new Event("input"));
+    results.emptyPrefixClears = !tokenizer.querySelector("#prefix-ids small") &&
+      tokenizer.getElementById("prefix-result").textContent.includes("Enter a second prompt");
+
     results.status = results.templateSafe && results.mobileNoOverflow && results.xssEscaped &&
       results.predictionLabels && results.revealAria && results.multipleQuizzes &&
       results.inferenceScoresLogits && results.warmupScoresLogits &&
       /no runtime headroom/i.test(results.gpuMemoryVerdict) &&
-      results.newestAtNine === "new est" && results.newestAtTen === "newest" ? "PASS" : "FAIL";
+      results.newestAtNine === "new est" && results.newestAtTen === "newest" &&
+      results.draftQuiz.includes("3 / 3 answered · 3 correct") &&
+      results.patchQuiz.includes("3 / 3 answered · 3 correct") &&
+      results.reusableAtTwo === 2 && results.reusableAtOne === 3 &&
+      results.reusableAfterFirstEdit === 0 && results.emptyPrefixClears ? "PASS" : "FAIL";
   } catch (error) {
     results.status = "FAIL";
     results.error = String(error && error.stack || error);
