@@ -25,7 +25,7 @@ Notes: printf the token *string* too (you have the tokenizer). This probe is exa
 	fprintf(stderr, "KV payload: %zu bytes\n", kv_bytes);
 ```
 
-For Stories15M with six layers, 256 positions, and KV dimension 288, expect 3,538,944 bytes. Print the logits buffer separately. Its 32,000 FP32 values take 128,000 bytes. The classifier's weight reads are a separate part of the forward pass. [Lesson 0004's worked calculation](../lessons/0004-the-kv-cache.html#memory)
+For Stories15M with six layers, 256 positions, and KV dimension 288, expect 3,538,944 bytes. Print the logits buffer separately. Its 32,000 FP32 values take 128,000 bytes. The classifier's weight reads are a separate part of the forward pass. [Lesson 0004's worked calculation](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0004-the-kv-cache.html#memory)
 
 ## Level 2 — controlled damage
 

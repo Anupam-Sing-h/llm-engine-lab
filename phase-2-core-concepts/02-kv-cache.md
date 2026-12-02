@@ -1,6 +1,6 @@
 # 02. The KV cache
 
-In [Lesson 0004](../lessons/0004-the-kv-cache.html), step through one attention head, calculate its storage, and share prompt prefixes between two requests.
+In [Lesson 0004](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0004-the-kv-cache.html), step through one attention head, calculate its storage, and share prompt prefixes between two requests.
 
 ## What the cache saves
 

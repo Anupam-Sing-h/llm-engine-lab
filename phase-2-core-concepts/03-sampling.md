@@ -1,6 +1,6 @@
 # 03 — Sampling
 
-A forward pass produces one logit per vocabulary entry. The sampler uses those scores to choose the next token ID. You can trace one decision in [Lesson 0003](../lessons/0003-softmax-and-sampling.html).
+A forward pass produces one logit per vocabulary entry. The sampler uses those scores to choose the next token ID. You can trace one decision in [Lesson 0003](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0003-softmax-and-sampling.html).
 
 ## From logits to a draw
 
