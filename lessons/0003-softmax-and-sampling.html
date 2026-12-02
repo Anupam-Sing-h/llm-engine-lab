@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lesson 0003 · Softmax and sampling</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="lesson">
+  <p class="eyebrow">Lesson 0003 · Phase 2, doc 03 · 25 minutes</p>
+  <h1>How does the sampler choose a token?</h1>
+  <p class="lede">Finish the prompt <em>The cat sat on the</em>. Four tokens have scores. Pick one by hand, then change the temperature and watch the same draw select a different ending.</p>
+
+  <h2>Before you start</h2>
+  <p>Answer these two questions from memory. Retry any misses tomorrow.</p>
+  <div class="quiz" id="warmup"></div>
+
+  <h2>1 · Give each score a share</h2>
+  <p>For this example, the entire vocabulary has four tokens. In descending order they are <code>" mat"</code>, <code>" floor"</code>, <code>" couch"</code>, and <code>" roof"</code>. Their logits are 3, 2, 1, and 0. A larger logit favors that token. A zero logit can still win a draw.</p>
+  <p>At temperature 1, subtract the highest score from each score. That gives <code>[0, −1, −2, −3]</code>. Exponentiate to get positive weights, approximately <code>[1, 0.368, 0.135, 0.050]</code>. Divide each weight by their sum, about 1.553. The first token gets <code>1 ÷ 1.553 ≈ 64.4%</code>.</p>
+  <figure class="figure">
+    <div class="bars">
+      <div class="barrow"><span class="lbl">mat</span><div class="bar hot" style="width:64.4%"></div><span class="pct">64.4%</span></div>
+      <div class="barrow"><span class="lbl">floor</span><div class="bar" style="width:23.7%"></div><span class="pct">23.7%</span></div>
+      <div class="barrow"><span class="lbl">couch</span><div class="bar" style="width:8.7%"></div><span class="pct">8.7%</span></div>
+      <div class="barrow"><span class="lbl">roof</span><div class="bar" style="width:3.2%"></div><span class="pct">3.2%</span></div>
+    </div>
+    <figcaption class="caption">Softmax turns the four logits into shares of one draw. Adding the same constant to all four logits leaves these shares unchanged.</figcaption>
+  </figure>
+  <details><summary>Why subtract the maximum first?</summary>
+    <p>Try scores of 1003, 1002, 1001, and 1000. Computing <code>exp(1003)</code> overflows ordinary 64-bit floating point. Subtracting 1003 first gives the four differences above. The common scaling factor cancels when you divide by the sum.</p>
+  </details>
+
+  <h2>2 · Predict the draw</h2>
+  <p><strong>Top-k</strong> keeps the k highest-scoring candidates. <strong>Top-p</strong> keeps the shortest list, starting with the highest probability, whose total reaches the chosen threshold. In this lab, top-k runs first. The sampler normalizes the survivors before applying top-p.</p>
+  <p>Leave top-k at 4 and top-p at 0.90. The first two tokens cover about 88.1%, so include the third to cross 90%. Drop the fourth and divide the three remaining probabilities by their sum. Their shares are now about 66.5%, 24.5%, and 9.0%.</p>
+  <p>Imagine those shares laid end to end on a line from 0 to 1. The interval for <code>" floor"</code> starts near 0.665 and ends near 0.910. A draw of <code>0.80</code> lands inside. The lab lets you set the draw directly so you can compare settings using the same number.</p>
+  <div class="widget" id="sampling-lab"></div>
+  <noscript><p>Enable JavaScript to use the sampler and answer the quizzes. The worked examples give the same results as the controls.</p></noscript>
+
+  <h2>3 · Change one setting at a time</h2>
+  <ol>
+    <li>Keep the draw at 0.80, top-k at 4, and top-p at 0.90. Raise the temperature from 1 to 2. Predict which candidates survive, then check the Final column.</li>
+    <li>Keep temperature at 2 and lower top-k to 2. Does the draw still land on the same token?</li>
+    <li>Set temperature to 0, then move the draw. What happens when the sampler chooses the largest logit directly?</li>
+  </ol>
+  <details><summary>Check the three predictions</summary>
+    <ol>
+      <li>Positive temperature divides the score differences before exponentiation. At 2, the first three shares sum to roughly 89.8%, so top-p needs all four. The draw of 0.80 lands on <code>" couch"</code>.</li>
+      <li>Top-k leaves <code>" mat"</code> and <code>" floor"</code>. Their normalized shares are about 62.2% and 37.8%. Both survive top-p, and 0.80 selects <code>" floor"</code>.</li>
+      <li>At zero temperature the engine takes its greedy branch and selects <code>" mat"</code> for every draw. It skips the division by temperature.</li>
+    </ol>
+  </details>
+  <p>After each real choice, the engine feeds the selected ID into the next forward pass. If two replies pick different IDs here, the next step can have different logits. A greedy run can repeat a phrase when those new scores keep favoring the same continuation.</p>
+
+  <h2>4 · A different cutoff</h2>
+  <p>Top-p asks how much probability the whole shortlist covers. <strong>Min-p</strong> compares each candidate with the leader. Suppose the leader has probability 0.60 and min-p is 0.10. A candidate needs at least 0.06. If the leader falls to 0.30 on the next step, the cutoff falls to 0.03. A candidate at 0.05 survives only the second step.</p>
+  <p>Trace how each method sets its cutoff in the original papers. <a href="https://arxiv.org/abs/1904.09751">Holtzman and colleagues on nucleus sampling</a> · <a href="https://arxiv.org/abs/2407.01082">Nguyen and colleagues on min-p, ICLR 2025</a>.</p>
+
+  <h2>Check what stuck</h2>
+  <p>Try the five questions from memory. Tomorrow, reset the quiz and explain any answer you missed before choosing it again.</p>
+  <div class="quiz" id="quiz"></div>
+  <nav class="footer-nav" aria-label="Course navigation">
+    <p><a href="0002-the-tokenizer.html">Previous · The tokenizer</a> · <a href="../index.html">Course home</a></p>
+    <p>For sampler order, repetition penalties, and a trace through the C engine, read <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/03-sampling.md">Phase 2 · Sampling</a>.</p>
+  </nav>
+</article>
+<script src="../assets/sampling-lab.js"></script>
+<script src="../assets/quiz.js"></script>
+<script>
+  SamplingLab.mount(document.getElementById("sampling-lab"));
+  LabQuiz.mount(document.getElementById("warmup"), [
+    {
+      q: "What does the model return at the final prompt position?",
+      options: ["One ID per layer", "One logit per token", "One probability per character", "One word per head"],
+      correct: 1,
+      why: "Each vocabulary entry gets a raw score. The sampler uses these scores to choose one ID."
+    },
+    {
+      q: "After sampling, what does the tokenizer use to recover a piece of text?",
+      options: ["The attention key", "The prompt length", "The chosen ID", "The largest weight"],
+      correct: 2,
+      why: "The decoder looks up the piece corresponding to the selected ID. The engine can also feed that ID into the next step."
+    }
+  ]);
+  LabQuiz.mount(document.getElementById("quiz"), [
+    {
+      q: "All logits increase by 100. What happens to softmax probabilities?",
+      options: ["Each probability doubles", "They become uniform", "Their order reverses", "They stay unchanged"],
+      correct: 3,
+      why: "The logits have the same differences. The shared factor in their exponentials cancels in the normalization."
+    },
+    {
+      q: "The sorted probabilities are 0.72, 0.17, 0.08, and 0.03. How many survive top-p at 0.90?",
+      options: ["One candidate survives", "Two candidates survive", "Three candidates survive", "Four candidates survive"],
+      correct: 2,
+      why: "The first two cover 0.89. Keeping the third brings the total to 0.97 and crosses the threshold."
+    },
+    {
+      q: "Two candidates survive with final shares 0.65 and 0.35. Which interval contains a draw of 0.70?",
+      options: ["The first interval", "The second interval", "Both candidate intervals", "Neither candidate interval"],
+      correct: 1,
+      why: "The first interval ends just before 0.65. The second runs from 0.65 up to 1."
+    },
+    {
+      q: "Which property of distinct logits survives every positive temperature?",
+      options: ["Their rank order", "Their softmax probabilities", "Their probability ratios", "Their nucleus size"],
+      correct: 0,
+      why: "Dividing by a positive temperature preserves order. The changed gaps can alter cumulative probabilities and nucleus size."
+    },
+    {
+      q: "With min-p at 0.20 and the leader at 0.50, what happens to a candidate at 0.09?",
+      options: ["Its probability doubles", "It outranks everyone", "It stays eligible", "It gets removed"],
+      correct: 3,
+      why: "The cutoff is 0.20 × 0.50 = 0.10. This candidate falls below it."
+    }
+  ]);
+</script>
+</body>
+</html>

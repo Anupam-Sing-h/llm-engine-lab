@@ -1,47 +1,35 @@
 # 03 — Sampling
 
-The model proposes a distribution; sampling decides what you get. ~40 lines of code that control most of what people perceive as a model's "personality," reliability, and creativity. You read `run.c`'s version in Phase 1; here's the full map.
+A forward pass produces one logit per vocabulary entry. The sampler uses those scores to choose the next token ID. You can trace one decision in [Lesson 0003](../lessons/0003-softmax-and-sampling.html).
 
-## 1. The stages, in order
+## From logits to a draw
 
-```
-logits (32000)
-  → [modifications: repetition penalty, etc.]
-  → temperature: logits / T
-  → softmax → probabilities
-  → [truncation: top-k, top-p, min-p]
-  → renormalize
-  → [optional: distillation across candidates]     (llama.cpp: min_p chains here)
-  → sample from what remains
-```
+1. For greedy decoding, return the ID with the largest logit. Resolve ties consistently. This is the usual meaning of setting temperature to zero.
+2. For a positive temperature `T`, subtract the largest logit from each score, divide by `T`, and exponentiate. Divide each result by their sum. Subtracting the maximum keeps the exponentials at or below one and preserves their ratios.
+3. Apply the chosen filters. In this lesson, top-k keeps the highest-scoring `k` tokens. Normalize their probabilities, then let top-p keep the shortest leading list whose probabilities sum to at least `p`. Include the token that reaches or crosses that threshold.
+4. Normalize the remaining probabilities. Lay them end to end on the interval from zero to one. Draw a number in that interval, including zero and excluding one. Return the first token whose cumulative probability exceeds the draw.
 
-Order matters. Truncation operates on probabilities; temperature operates on logits; mixing them up is the classic sampler bug (you'll write this correctly in Phase 3, and the exercise below shows why).
+A production engine may order its filters differently. When comparing engines, record the sampler order along with the settings.
 
-## 2. The core three
+## Predict the effect of temperature
 
-**Greedy (`T=0`).** Argmax. Deterministic — same prompt, same output, forever. Best for: code, facts, tests. Worst: repetition loops ("the the the"), because the argmax can be a fixed point of the model's own output.
+Imagine two logits that differ by 1. At temperature 1, the higher-scoring token is about 2.72 times as likely. At temperature 2, its advantage shrinks to about 1.65. The probability ratio is `exp((higher − lower) / T)`.
 
-**Temperature.** Divide logits by T before softmax. T<1 sharpens (toward greedy), T>1 flattens (toward uniform). It is *literally* a division — you watched t=2.0 melt down stories15M in Phase 1. Why it works: softmax amplifies logit differences exponentially; scaling logits scales that amplification. Typical: 0.1–0.3 (deterministic-ish), 0.7 (chat default), 1.0+ (creative/chaotic).
+Positive temperature preserves rank, so a fixed top-k keeps the same IDs if the tie rule stays the same. Top-p depends on probability mass. Raising the temperature can bring more IDs into the set.
 
-**Top-k.** Keep the k most probable, drop the rest. A fixed *count* window — crude, because distributions aren't a fixed width: sometimes the top-3 are all fine continuations; sometimes you need 100.
+**Try it.** Use logits `[3, 2, 1, 0]`, keep all four candidates with top-k, and set top-p to 0.90. At temperature 1, the first two candidates account for about 88.1%, so top-p keeps three. At temperature 2, the first three account for about 89.8%, so all four survive. Change the draw while holding the logits and filters fixed. Which values select the last candidate?
 
-**Top-p / nucleus.** Keep the smallest set whose cumulative probability ≥ p. An *adaptive* count: peaked distribution → 2–5 tokens kept; flat distribution → hundreds. This is what `run.c` implements (Phase 1 doc 02 §6): sort, accumulate, cut at the crossing entry, renormalize. The crossing-entry detail is load-bearing: with `p = 0.9` and a distribution where one token is 0.89, you keep *two* tokens, not one — otherwise top-p degenerates to greedy on peaked distributions.
+## Other ways to choose candidates
 
-## 3. The refinements real engines add
+- **Min-p** sets the cutoff relative to the most probable token. With a leading probability of 0.60 and min-p of 0.10, a candidate needs probability 0.06 or higher to survive. [Min-p sampling paper](https://arxiv.org/abs/2407.01082)
+- **Repetition penalties** use the generated history to adjust scores before the draw. A penalty can suppress an unwanted repeated phrase or a name that the answer genuinely needs.
+- **Locally typical sampling** favors candidates whose surprise is close to the distribution's expected surprise. The surprise of a candidate with probability p is −log₂(p) bits. [Locally typical sampling paper](https://arxiv.org/abs/2202.00666)
+- **Mirostat** uses feedback from the surprise of previously generated tokens to adjust the next sampling step toward a target average surprise. [Mirostat paper](https://arxiv.org/abs/2007.14966)
 
-- **Min-p.** Drop tokens below `p_min × P(top token)` (e.g. keep only ≥ 5% of the winner's probability). Robust across temperature in a way top-p isn't; cheap; increasingly a default. llama.cpp has it; `run.c` doesn't.
-- **Repetition penalty.** Divide logits of already-generated tokens by a penalty. A hack that partially fixes greedy loops; overused, it creates its own pathology (the model avoiding the right word because it used it once).
-- **Typical sampling.** Keep tokens whose surprise is close to the distribution's expected surprise (information-theoretic middle ground). Niche but in llama.cpp.
-- **Mirostat.** Adaptively tunes top-p/temperature to hit a target perplexity during generation — the one sampler that changes *its own knobs as it goes*.
+## Trace the sampler in an engine
 
-## 4. What sampling cannot do
+Open the upstream sampler and follow the temperature-zero branch. On the random branch, find where it applies softmax, keeps the crossing entry for top-p, and uses the random draw. The C example implements greedy and nucleus sampling. The interactive lesson adds top-k so you can experiment with the order. [Source for llama2.c](https://github.com/karpathy/llama2.c/blob/master/run.c)
 
-Sampling selects from what the model proposed. If the correct answer is token #47 by probability, no sampler invents it. A "bad sampler" can only reject good candidates, never add new ones. Conversely: temperature 0 doesn't make the model smarter, it makes it *consistent* — and consistently wrong if the distribution's mode is wrong. Perceived quality is model × sampler; when a model "feels dumber after an update," check both layers before blaming either.
+For a hardware drill, pick one prompt, a model, and a seed. Keep the prompt, model, and runtime fixed. Record the candidates at the first generation step under two temperatures. Then keep the settings fixed and vary the seed. Compare the first selected token before comparing whole replies. Once two replies choose different IDs, their later forward passes condition on different histories.
 
-**Drill 1 — you already ran it.** Phase 1's E1 sweep and E3 (top-k) outputs: file them next to this doc. You now have, in your own outputs, greedy vs temperature vs top-k vs top-p on the same model and prompt — label which output is which, from the theory alone, without re-reading commands.
-
-**Drill 2 — temperature on a *peaked* model.** Run stories15M greedy 5 times, different prompts. Count distinct outputs. Now a bigger model via a real engine, temperature 0, and note that greedy on bigger models still loops eventually — the failure mode scales, sampling is not optional for long generations.
-
-**Drill 3 — predict-then-verify on the sampler bug.** In your Phase 3 engine (or on paper now): what changes if you truncate *before* temperature instead of after? Consider T=2, top-k=10, and a distribution whose top-10 are within 0.1 of each other. Write the prediction now; verify when your sampler exists. (The truncated set renormalizes to near-uniform; the temperature then barely matters — you've destroyed the tail temperature was supposed to expose.)
-
-One-sentence exit answer: **"Temperature scales logits before softmax; top-k/top-p/min-p then decide which tail of the distribution is even eligible; order and the crossing-entry detail determine whether you implemented sampling or a greedy generator with extra steps."**
+A sampler can select a low-ranked token if it survives the filters. Greedy decoding always picks a maximum, even when that token starts an incorrect answer. Check factual correctness separately from repeatability.
