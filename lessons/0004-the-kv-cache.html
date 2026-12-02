@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Step through cached attention, size the KV cache for your hardware, and see how modern inference engines reuse and move it.">
+  <title>Lesson 0004 · The KV cache</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <link rel="stylesheet" href="../assets/kv-cache-lab.css">
+</head>
+<body>
+<article class="lesson kv-lesson">
+  <header>
+    <p class="eyebrow">Lesson 0004 · 45–60 minutes for the core lesson</p>
+    <h1>What does the KV cache remember?</h1>
+    <p class="lede">Feed a sampled token back into the model. Trace the attention it computes, predict the bytes it needs, and find out why a longer conversation can still make each new token slower.</p>
+  </header>
+  <nav aria-label="On this page" class="kv-contents">
+    <a href="#trace">Trace attention</a> · <a href="#memory">Size the cache</a> · <a href="#pages">Share a prefix</a> · <a href="#build">Build and measure</a> · <a href="#advanced">Advanced topics</a> · <a href="#check">Check your understanding</a>
+  </nav>
+  <noscript><p>The controls and quizzes need JavaScript. Follow the worked examples below for the trace, memory, and prefix calculations.</p></noscript>
+
+  <section aria-labelledby="recall">
+    <h2 id="recall">Before you start</h2>
+    <p>If queries, keys, and values are new to you, start with the worked example in <a href="foundations-one-attention-head.html">Follow one attention head</a>. It shows how the model computes those vectors before it stores anything.</p>
+    <p>Answer these from memory. If you miss one, try it again tomorrow.</p>
+    <div class="quiz" id="kv-warmup"></div>
+  </section>
+
+  <section aria-labelledby="trace">
+    <h2 id="trace">Trace the next forward pass</h2>
+    <p><strong>Prefill</strong> runs the prompt through the model and fills the cache. Its final position produces logits for the first output token. After sampling, <strong>decode</strong> feeds the selected token ID into the model to produce logits for the token after it. Each transformer layer writes the new position's key and value to its own cache.</p>
+    <div class="pipeline" aria-label="One cached forward pass">
+      <div class="pipe-step"><strong>Project Q, K, V</strong>Compute three vectors at the new position</div>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <div class="pipe-step"><strong>Append K and V</strong>Keep one pair for this position and layer</div>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <div class="pipe-step"><strong>Read through this position</strong>Compare the query with each visible key</div>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <div class="pipe-step"><strong>Mix the values</strong>Apply softmax, then take a weighted sum</div>
+    </div>
+    <p>The <strong>query</strong> determines what the current position is looking for. A <strong>key</strong> contributes to the score for one visible position. The associated <strong>value</strong> contributes to the output in proportion to that score after softmax. Future positions are hidden by causal attention. That lets a later query reuse earlier keys and values.</p>
+    <p>This lab uses one layer and one head. Each Q, K, and V is a single number. With head size 1, dividing the dot product by √1 leaves it unchanged. For the second position, the scores are 0 and ln(2). Exponentiating gives 1 and 2, so the weights are ⅓ and ⅔. Predict the weighted sum of values 2 and 8. Click <strong>Next step</strong> twice to check.</p>
+    <div class="widget" id="kv-trace"></div>
+    <details>
+      <summary>Check all four steps</summary>
+      <p>The second output is 6. On the third step, the query is −1 and the weights are ½, ¼, and ¼. The output is 4. On the fourth step, the unnormalized weights are 1, 2, 2, and 1. The output is <code>(2 + 16 + 8 + 10) ÷ 6 = 6</code>. Across all four steps, the cached run computes four pairs and scores ten positions. A replay that rebuilds the pairs for each newest query computes ten pairs and scores ten positions.</p>
+    </details>
+    <h3>What scales as the conversation grows?</h3>
+    <p>Across <em>T</em> positions at a fixed model size, the cached path computes <em>T</em> new K/V pairs per layer. A toy replay that rebuilds the visible pairs for every newest query computes <em>T</em>(<em>T</em> + 1)/2 pairs. Cached full attention still scores 1 + 2 + … + <em>T</em> positions, so those scores take quadratic work in <em>T</em>. A real uncached implementation that re-runs every query in each growing prefix can do still more work.</p>
+    <p>For a prompt of <em>P</em> cached positions followed by <em>G</em> forward steps, full attention scores <em>PG</em> + <em>G</em>(<em>G</em> + 1)/2 positions per query head during those steps. Count the steps you actually run. The first sampled output comes from prefill and enters the cache only when you feed it back in.</p>
+    <details>
+      <summary>Read this in C or NumPy</summary>
+      <p>In <code>llama2.c</code>, find <code>loff</code>, the offset of a layer's cache, and the <code>t &lt;= pos</code> loop. In the NumPy reference, find <code>:self.pos + 1</code>. Both include the new position. The Python slice <code>:pos</code> would end before it. In Llama-style rotary position encoding, the engine rotates the current Q and K using their position before it uses the key for attention. The NumPy reference stores the rotated key. Reusing cache storage after a reset or wraparound requires the correct logical positions. <a href="https://github.com/karpathy/llama2.c/blob/master/run.c">Upstream run.c</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py">NumPy reference</a>.</p>
+    </details>
+  </section>
+
+  <section aria-labelledby="memory">
+    <h2 id="memory">Size the cache before you run a model</h2>
+    <p>For one uniform group of full-attention layers with equally wide K and V, count the stored numbers. Then multiply by the bytes per number. With different K and V widths or storage formats, compute each side and add the results.</p>
+    <div class="formula-card"><strong>KV payload bytes</strong><br>2 × layers × KV heads × head size × cached positions × bytes per value × sequences</div>
+    <p><strong>Stories15M.</strong> At 256 positions, six layers, six KV heads, head size 48, and FP32, the payload is <code>2 × 6 × 6 × 48 × 256 × 4 = 3,538,944 bytes</code>, or <strong>3.375 MiB</strong>. The fixed-size C buffer can reserve all 256 positions at startup.</p>
+    <p><strong>A grouped-query model.</strong> At 32 layers, 8 KV heads, head size 128, and BF16, the cache uses 128 KiB per position. Predict the payload for 4,096 and 8,192 positions. Then set the KV-head count to 32 to model an otherwise comparable multi-head architecture.</p>
+    <div class="widget" id="kv-memory"></div>
+    <details>
+      <summary>Check the numbers and try a hardware budget</summary>
+      <p>The grouped-query example uses 512 MiB at 4,096 positions and 1 GiB at 8,192. At 32 KV heads, it uses 2 GiB and 4 GiB respectively. Suppose a discrete GPU has 4 GiB total, with 3 GiB assigned to weights and 512 MiB to other allocations. The remaining 512 MiB buys at most 4,096 positions in the BF16 grouped-query example before page and runtime overhead. Reserve room for prompt and generated tokens. On a Mac M2, the OS and GPU share the same physical memory pool. Use measured process and system memory to set your budget.</p>
+      <p>At 8,192 positions, the whole cache payload is 1 GiB. If a hypothetical decode step also reads 3 GiB of model data and both reside in the same memory tier, a sustained bandwidth of 64 GiB/s gives a rough ceiling of 16 tokens/s for that traffic model. Actual kernel traffic, batch size, memory locality, and compute can change the result. Measure before treating the estimate as a speed prediction.</p>
+    </details>
+    <p><strong>MHA, GQA, and MQA</strong> describe how query heads share keys and values. Multi-head attention typically has one KV head per query head. Grouped-query attention shares a KV head across a group. Multi-query attention shares a single KV head. In the 32-query, 8-KV example, query heads 0–3 use KV head 0 and query heads 4–7 use KV head 1. Each query head still produces its own scores. Read these counts from the model architecture. <a href="https://arxiv.org/abs/2305.13245">Grouped-query attention paper</a>.</p>
+  </section>
+
+  <section aria-labelledby="pages">
+    <h2 id="pages">Share a prompt prefix in pages</h2>
+    <p>A session's cache survives between its own decode steps. <strong>Prefix caching</strong> extends reuse across requests with the same compatible starting token IDs. If two prompts share an instruction and a long document, then ask different questions, the server can skip some prefill for the second request. Its new tokens still attend to the cached prefix where the model's attention pattern allows.</p>
+    <p>A <strong>page</strong>, also called a block here, holds a fixed number of token positions. A block table maps logical positions to physical blocks in a pool, so each request can grow without one contiguous allocation. Use the lab to compare two nine-token requests. They start with six identical IDs. At four tokens per page, predict the number of full shared pages and the total number of physical pages.</p>
+    <div class="widget" id="kv-pages"></div>
+    <details>
+      <summary>Check the shared block and change the first token</summary>
+      <p>Each request needs three pages. One full page is shared, for five physical pages and 20 physical slots. Of those, 14 slots hold token state and six remain empty. The first two positions of the second page are duplicated across its private copies. If the first token changes, there is no common prefix and all six pages stay private. Later matching IDs have different histories.</p>
+    </details>
+    <p>vLLM's automatic prefix cache records complete blocks. Its block identity includes the parent hash and the current block's IDs. It can also include adapter, multimodal input, and isolation values. SGLang's RadixAttention represents common token prefixes in a tree. Page reuse rules and eviction policies depend on the engine. An active reference keeps a shared block live. When a writable branch needs to change a shared block, a copy-on-write design gives that branch its own copy. <a href="https://docs.vllm.ai/en/stable/design/prefix_caching/">vLLM prefix cache design</a> · <a href="https://arxiv.org/abs/2309.06180">PagedAttention paper</a> · <a href="https://arxiv.org/abs/2312.07104">SGLang paper</a>.</p>
+  </section>
+
+  <section aria-labelledby="build">
+    <h2 id="build">Build it and measure it</h2>
+    <h3>Run the offline Python lab</h3>
+    <p>The build lab runs with the Python standard library. Compare cached and replayed outputs, then remove the current position from the read and find the first failed check. Extend the toy implementation to exercise the same cache indexing you will write in the NumPy engine. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0004-kv-cache/README.md">Build-lab instructions</a>.</p>
+    <h3>Print the allocation in the C engine</h3>
+    <ol>
+      <li>In your <code>llama2.c</code> exercise copy, find the calls that allocate the key and value caches in <code>malloc_run_state</code>.</li>
+      <li>Read each buffer's count and element size. Print the total using <code>size_t</code> and <code>%zu</code>. Run your Stories15M checkpoint. If its header matches the worked config, expect 3,538,944 bytes across the two arrays.</li>
+      <li>Record the config, predicted bytes, and printed bytes in your log. Investigate any difference at the first factor that changes.</li>
+    </ol>
+    <p>For an optional <code>llama.cpp</code> experiment, hold the GGUF, hardware, GPU offload, cache types, and number of new tokens fixed. Compare short and long prompts and check the logged prompt token counts. Run each case three times after a warm-up. Record the medians for prompt evaluation time, decode tokens/s, and peak memory. Then repeat the longer run with a smaller supported KV type using <code>--cache-type-k</code> and <code>--cache-type-v</code>. Check the installed build's help and compare both memory and output on a prompt with a known answer. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/03-exercises.md">Phase 1 exercises, E4</a> · <a href="https://github.com/ggml-org/llama.cpp/blob/master/tools/cli/README.md">llama.cpp CLI reference</a>.</p>
+    <p>On an M2 Mac with MLX LM, save a long common prompt using <code>mlx_lm.cache_prompt</code>. Run <code>mlx_lm.generate</code> with the saved prefix and a short question. Compare that run with a cold run of the same full input. Record cache size on disk, time to first token, and whether the answer stays correct. Cache creation time and load time matter if you rarely reuse the prompt. <a href="https://github.com/ml-explore/mlx-lm#long-prompts-and-generations">MLX LM prompt cache instructions</a>.</p>
+  </section>
+
+  <section aria-labelledby="advanced">
+    <h2 id="advanced">Advanced topics</h2>
+    <p>Pick a topic and work through its prediction before opening the next one. The engine notes include documentation and research available on 2 December 2026.</p>
+
+    <details>
+      <summary>1. Exact attention with less memory traffic</summary>
+      <p>FlashAttention tiles the computation so it can maintain the softmax maximum, normalizer, and weighted-value sum on chip as tiles arrive. With full attention, it still evaluates all permitted query–key pairs. Paging controls where persistent KV is stored. An engine can use a fused attention kernel with a paged KV layout. The exact attention algorithm can produce small floating-point differences when the order of operations changes.</p>
+      <p><strong>Try it.</strong> Draw an eight-position causal attention matrix. Count 36 allowed scores. Split the keys into tiles of four and count again. The count is still 36. The tiles change which intermediate results need a trip to main device memory. <a href="https://arxiv.org/abs/2205.14135">FlashAttention paper</a>.</p>
+    </details>
+
+    <details>
+      <summary>2. Static, dynamic, sliding-window, and hybrid caches</summary>
+      <p>A static cache reserves capacity up front and offers stable shapes useful for compilation. A dynamic cache grows as positions arrive. A paged pool combines demand allocation of blocks with a pool that the engine can reserve up front. When tracking memory, distinguish populated bytes, allocated blocks, and total memory reserved by the runtime.</p>
+      <p>A layer trained for sliding-window attention keeps a bounded recent region. At 8,192 positions, with eight full layers and 24 layers that each keep at most 1,024 positions, the total is <code>8 × 8,192 + 24 × 1,024 = 90,112</code> layer-positions. A fully global 32-layer model uses 262,144. With 4 KiB per layer-position as in the BF16 GQA example, those are 352 MiB and 1 GiB. Use the model's real layer types, including any global tokens and recurrent state.</p>
+      <p><strong>Try it.</strong> Double the sequence length. Predict which terms grow and which stay at their window size. In a circular buffer, a recycled physical slot still corresponds to a new logical position. With a full-attention checkpoint, dropping old positions changes the visible context and can change its output. <a href="https://huggingface.co/docs/transformers/kv_cache">Transformers cache strategies</a> · <a href="https://docs.vllm.ai/en/stable/design/hybrid_kv_cache_manager/">vLLM hybrid cache manager</a>.</p>
+    </details>
+
+    <details>
+      <summary>3. KV quantization, FP8, and 4-bit formats</summary>
+      <p>Weight quantization and KV quantization are separate choices. The weight file size stays fixed during generation. Cache bytes grow with live positions. FP8 can halve the raw payload compared with FP16 or BF16. Packed 4-bit values take one quarter as much raw space. Scales, zero points where used, padding, or a recent high-precision region add bytes. Check which K and V types the engine's attention kernel supports.</p>
+      <p><strong>Try it.</strong> A toy format stores 32 values in 16 packed bytes plus one 2-byte scale. The group uses 18 bytes instead of 64 for FP16, a 3.56× reduction. Predict which of the storage ratio, speed ratio, and quality change this arithmetic gives you. Only the storage ratio follows. Changes in keys can shift attention scores. Changes in values can alter the weighted output even if the scores match.</p>
+      <p>KIVI groups keys by channel across tokens and values by token, and uses a higher-precision residual region. TurboQuant studies vector rotation followed by low-bit quantization and a residual sketch for inner products. Treat the paper's results as measurements under its own settings. Test long-context retrieval and exact numbers as well as ordinary generation. <a href="https://docs.vllm.ai/en/stable/features/quantization/quantized_kvcache/">vLLM quantized KV cache</a> · <a href="https://arxiv.org/abs/2402.02750">KIVI</a> · <a href="https://arxiv.org/abs/2504.19874">TurboQuant</a>.</p>
+    </details>
+
+    <details>
+      <summary>4. Latent, sparse, and recurrent attention state</summary>
+      <p>Multi-head latent attention (MLA) learns a compressed representation that a compatible model and kernel can cache alongside a positional-key component. In a layout with 512 latent values and 64 rotary values at two bytes each, the core cache record is <code>(512 + 64) × 2 = 1,152 bytes</code> per position per layer. Apply the byte formula to the actual stored components. Sparse variants can have additional indexer state and may visit only a selected subset of positions.</p>
+      <p>SnapKV is a research method that uses attention near the end of the prompt to select earlier positions to retain. A sparse reader that keeps all KV reduces work per query at the cost of still storing those entries. A retention method that permanently drops entries can also reduce capacity, with a quality trade-off. Recurrent or state-space layers instead carry their own updated state and can coexist with attention layers in the same model.</p>
+      <p><strong>Try it.</strong> At 8,192 positions, a hypothetical reader visits 1,024 selected positions but keeps the full history available. How many positions should you count for storage? Count all 8,192, plus any index buffers, and 1,024 for the selected attention reads in that example. <a href="https://arxiv.org/abs/2405.04434">DeepSeek-V2 and MLA</a> · <a href="https://arxiv.org/abs/2404.14469">SnapKV</a> · <a href="https://docs.vllm.ai/en/stable/design/hybrid_kv_cache_manager/">Hybrid cache layouts</a>.</p>
+    </details>
+
+    <details>
+      <summary>5. Offload, tiering, and prefill–decode separation</summary>
+      <p>Active-cache offload keeps some layers' current KV in host RAM and fetches it when needed. A tiered prefix cache can keep inactive reusable pages in host RAM or slower storage. On a discrete GPU, moving data across the host link can increase latency. For any tier, compare the time to locate, transfer, and restore a page with the time to recompute it.</p>
+      <p>Continuous batching lets requests enter and leave the decode batch between steps. Chunked prefill divides large prompts into pieces that a scheduler can interleave with decode work. A disaggregated service runs the two phases on different workers and transfers the prompt's state. With 512 MiB to send and effective payload bandwidth of 8 GiB/s, data transfer alone takes at least 62.5 ms. Scheduling, metadata, and synchronization add costs. Track time to first token, inter-token latency, and throughput. Averages can hide delays felt by the slowest requests.</p>
+      <p><strong>Try it.</strong> Suppose recomputing a prefix takes 45 ms, and restoring it takes 10 ms at one tier and 70 ms at another. Which hit helps this request? The 10 ms hit saves 35 ms under those assumptions. The 70 ms hit can still count as a cache hit in a dashboard. <a href="https://docs.dynamo.nvidia.com/dynamo/knowledge-base/modular-components/backends/sg-lang/hi-cache">SGLang HiCache through Dynamo</a> · <a href="https://arxiv.org/abs/2403.02310">Sarathi-Serve</a> · <a href="https://arxiv.org/abs/2401.09670">DistServe</a>.</p>
+    </details>
+
+    <details>
+      <summary>6. Cache branching, rollback, and sharding</summary>
+      <p>Beam search forks from a shared prefix, so a page table can share completed blocks until branches diverge. In speculative decoding, the target may compute state for draft tokens as part of verification. Accepted positions can remain in the logical sequence. State after the accepted prefix must be invalidated before the branch continues. The engine also needs the appropriate position, mask, and sampling state.</p>
+      <p><strong>Try it.</strong> A cache with 12 committed positions tentatively appends four draft positions. The verifier accepts the first two. The committed length is now 14. The rejected slots may still contain bytes in memory. Attention bounds and page metadata must exclude them.</p>
+      <p>In multi-GPU serving, some engines shard KV heads, layers, or positions. Others replicate KV on some workers as part of their parallelism strategy. Compute per-device residency from the placement policy, and include the cost of exchanging partial results. Dividing total KV bytes by device count works only for a fully even, unreplicated split. <a href="https://huggingface.co/docs/transformers/main/kv_cache">Transformers cache and assisted decoding</a> · <a href="https://nvidia.github.io/TensorRT-LLM/latest/release-notes.html">TensorRT LLM KV sharding and backend notes</a>.</p>
+    </details>
+
+    <details>
+      <summary>7. December 2026 engine and research notes</summary>
+      <ul>
+        <li><strong>Hot versus cold precision.</strong> TensorRT LLM documents NVFP4 cold-page compression and a TurboQuant prototype for supported configurations. The cold page is decoded to the runtime format before reuse. An active low-bit KV cache changes the format the attention kernel consumes. Predict which one saves bytes during a normal decode with zero page migration. Active-cache quantization does. <a href="https://github.com/NVIDIA/TensorRT-LLM/blob/main/docs/source/features/kv-cache-compression.md">TensorRT LLM cache compression</a>.</li>
+        <li><strong>NVFP4 for latent attention.</strong> A November 2026 preprint evaluates a native low-bit storage and attention path for MLA on specific NVIDIA hardware and workloads. Compare its cache format, baseline precision, GPU, and task mix before applying any speed or quality result to another device. <a href="https://arxiv.org/abs/2611.18972">NVFP4-MLA preprint</a> · <a href="https://nvidia.github.io/TensorRT-LLM/latest/features/quantization.html">Documented TensorRT LLM layouts</a>.</li>
+        <li><strong>SSD offload.</strong> TensorRT LLM 1.4 documents prototype disk-tier policies. A disk copy can hold prompts too large or too cold for faster tiers. A hit still pays I/O and restore time. Measure both cold starts and return visits. <a href="https://nvidia.github.io/TensorRT-LLM/latest/release-notes.html">TensorRT LLM 1.4 release notes</a>.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section aria-labelledby="check">
+    <h2 id="check">Check your understanding</h2>
+    <p>Answer without the lab first. Tomorrow, reset the quiz and explain any missed answer aloud before choosing it again.</p>
+    <div class="quiz" id="kv-quiz"></div>
+    <details>
+      <summary>Capstone with a worked solution</summary>
+      <p>A 32-layer GQA model uses 8 KV heads with head size 128 and BF16. Two independent 8,192-token requests share their first 4,096 tokens, which fit complete pages. Assume both requests are live, every layer uses full attention, and block metadata is negligible. Calculate the combined cache, then describe the attention each request does at its newest cached position.</p>
+      <p>Each token position costs 128 KiB. The two independent caches would use 2 GiB. Sharing 4,096 positions saves 512 MiB, leaving <strong>1.5 GiB</strong>. Each newest position still attends across its own 8,192 positions per query head. If the requests diverge earlier, count only the full shared pages before the divergence. To extend the exercise, recalculate if one request needs another 512 positions.</p>
+    </details>
+  </section>
+
+  <nav class="footer-nav" aria-label="Course navigation">
+    <p><a href="0003-softmax-and-sampling.html">Previous · Softmax and sampling</a> · <a href="../index.html">Course home</a></p>
+    <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/02-kv-cache.md">Phase 2 · KV cache notes</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/STEPS.md#m3--rope--attention-with-kv-cache-one-layer">NumPy milestone M3 · Write cached attention</a></p>
+  </nav>
+</article>
+<script src="../assets/kv-cache-lab.js"></script>
+<script src="../assets/quiz.js"></script>
+<script>
+  KvCacheLab.mountTrace(document.getElementById("kv-trace"));
+  KvCacheLab.mountMemory(document.getElementById("kv-memory"));
+  KvCacheLab.mountPages(document.getElementById("kv-pages"));
+  LabQuiz.mount(document.getElementById("kv-warmup"), [
+    {
+      q: "What does the sampler output for the next forward pass?",
+      options: ["The chosen token ID", "The final attention score", "The full vocabulary table", "The latest hidden vector"],
+      correct: 0,
+      why: "The sampled ID selects the next input embedding. The model uses it to compute the next position."
+    },
+    {
+      q: "Why can changing a trailing space change the encoded prompt?",
+      options: ["Attention scores are rounded", "Sampling temperature changes automatically", "Token boundaries can shift", "Vocabulary entries are reordered"],
+      correct: 2,
+      why: "The tokenizer can split the modified text into a different sequence of IDs. Prefix reuse compares the actual IDs."
+    }
+  ]);
+  LabQuiz.mount(document.getElementById("kv-quiz"), [
+    {
+      q: "Across four positions in the toy cached head, how many new K/V pairs are computed?",
+      options: ["One new pair", "Four new pairs", "Six new pairs", "Ten new pairs"],
+      correct: 1,
+      why: "Each step writes one pair. The number ten counts the positions scored across the four steps."
+    },
+    {
+      q: "Which earlier positions can the fourth token attend to with full causal attention?",
+      options: ["Only position three", "Only position one", "Only position two", "All three positions"],
+      correct: 3,
+      why: "All earlier positions are visible. The current position is visible too, so the query scores four keys."
+    },
+    {
+      q: "What happens to the KV payload when 32 KV heads become 8, holding the other factors fixed?",
+      options: ["It falls to one-quarter", "It falls to one-half", "It grows by half", "It keeps its size"],
+      correct: 0,
+      why: "The payload scales with the number of KV heads. The query-head count alone gives the wrong size for GQA."
+    },
+    {
+      q: "Six token IDs match at the start of two prompts. With four-token blocks and full-block reuse, how many positions are shared?",
+      options: ["Two positions are shared", "Three positions are shared", "Four positions are shared", "Six positions are shared"],
+      correct: 2,
+      why: "Only the first complete block matches. The second block becomes private when its later IDs diverge."
+    },
+    {
+      q: "Which metric is the clearest first check for a warm prefix reuse benefit?",
+      options: ["The prompt vocabulary size", "Time to first token", "The total checkpoint bytes", "The final sampling temperature"],
+      correct: 1,
+      why: "A useful warm hit skips prefill work. Also record reused token counts and keep the rest of the benchmark fixed."
+    },
+    {
+      q: "Which change cuts intermediate memory traffic while still evaluating all full-attention pairs?",
+      options: ["Evict older cache entries", "Shorten the attention window", "Decrease the sequence length", "Tile the attention computation"],
+      correct: 3,
+      why: "FlashAttention's tiling reduces data transfers and keeps the full set of permitted attention pairs."
+    }
+  ]);
+</script>
+</body>
+</html>

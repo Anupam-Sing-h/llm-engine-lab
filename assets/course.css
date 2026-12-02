@@ -322,10 +322,14 @@ summary { cursor: pointer; font-weight: 600; font-family: ui-sans-serif, sans-se
   font-family: ui-sans-serif, system-ui, sans-serif; font-size: .72rem;
   margin: 1.2rem 0 2.2rem;
 }
-.course-path div { padding: .5rem .25rem; text-align: center; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.course-path a { padding: .5rem .25rem; text-align: center; color: var(--ink); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.course-path a:hover, .course-path a:focus-visible { border-color: var(--accent-2); }
 .course-path strong { display: block; color: var(--accent-2); font-size: .8rem; }
 
-.home-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1rem; margin: 1.4rem 0; }
+.home-phase { padding: .55rem 0; border-bottom: 1px solid var(--rule); }
+.home-phase h3 { margin-top: .65rem; scroll-margin-top: 1rem; }
+.home-phase ol, .home-phase ul { padding-inline-start: 1.45rem; }
+.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.4rem 0; }
 .home-card { background: #fff; border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.1rem; }
 .home-card .tag { font-family: ui-sans-serif, system-ui, sans-serif; font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; color: var(--accent-2); }
 .home-card h3 { margin: .25rem 0 .45rem; font-size: 1.18rem; }

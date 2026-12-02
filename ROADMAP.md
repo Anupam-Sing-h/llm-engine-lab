@@ -30,7 +30,7 @@ foundations  read        core        build       port to C   real        contrib
 **Exit criteria:**
 - Draw the call graph of `run.c` from memory: `main` → `generate` → `forward` → helpers.
 - Walk through one token's forward pass naming every tensor and its shape for Stories15M (dim=288, 6 heads, 6 layers, vocab=32000, seq_len=256).
-- Explain why `run.c` quantizes weights at load time, why the KV cache has the size it has, and how top-p sampling is implemented.
+- Explain how `run.c` maps FP32 weights, why the KV cache has the size it has, and how top-p sampling is implemented.
 
 ## Phase 2 — Core concepts
 
@@ -40,7 +40,7 @@ foundations  read        core        build       port to C   real        contrib
 
 **Exit criteria (one sentence each, from memory):**
 - Why greedy longest-match tokenization is "fake BPE" and what real BPE adds.
-- Why the KV cache turns O(n²) generation into O(n), and its exact memory formula.
+- Why the KV cache makes K/V projections linear in sequence length while full attention still scores a growing prefix, and how to compute the cache's size.
 - What temperature, top-k and top-p each do to the distribution and when each fails.
 - How int8 group quantization works, where its error comes from, and what Q4_K_M buys you over Q4_0.
 - Why tokens/sec ≈ bandwidth ÷ model bytes, and why prefill behaves differently from decode.
@@ -55,7 +55,7 @@ foundations  read        core        build       port to C   real        contrib
 
 **Exit criteria:**
 - Generate a full story with your own forward pass, tokenizer, and sampler.
-- First-step logits match modified `run.c` with cosine similarity > 0.999 (run.c quantizes; perfect bit-match is not expected — explain why).
+- First-step logits match modified FP32 `run.c` with cosine similarity > 0.999. Explain any small differences in floating-point operation order.
 - Explain every line of your own engine — you wrote it, so this should be trivial. If it isn't, you copied too much.
 
 ## Phase 4 — Port to C
@@ -65,7 +65,7 @@ foundations  read        core        build       port to C   real        contrib
 **Deliverable:** `nano.c`, single file, with a benchmark table: NumPy vs C-float32 vs C-int8 vs llama2.c.
 
 **Exit criteria:**
-- Greedy decode matches your NumPy engine (both float32 — explain why near-bit-exact match is possible here but not against run.c).
+- Greedy decode matches your NumPy engine in the FP32 port. Measure how adding int8 affects output and speed.
 - A written explanation of where the int8 speedup comes from, backed by your own measurements.
 
 ## Phase 5 — Real engine features
