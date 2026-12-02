@@ -11,7 +11,7 @@
 
   <p class="eyebrow">Lesson 0002 · maps to <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a> · 45–60 minutes + optional 1–2 hour build lab</p>
   <h1>The tokenizer:<br>where text becomes numbers</h1>
-  <p class="lede">The model never sees your words. It sees integers. This lesson builds the translator between the two — from Unicode code points, through UTF-8 bytes and BPE merges, to token IDs — and shows you why that translator causes half the weirdness people blame on “the AI.”</p>
+  <p class="lede">What happens to a space or an emoji on its way into a model? Trace a string from UTF-8 bytes to token IDs, then decode those IDs to recover the text you typed.</p>
 
   <div class="callout">
     <strong>What you will be able to do:</strong>
@@ -43,7 +43,7 @@
   <p>Why learn chunks instead of words? Three competing needs:</p>
   <ul>
     <li><strong>Vocabulary must stay small.</strong> A fixed 32k–200k entries, not every word in every language.</li>
-    <li><strong>Sequences must stay short.</strong> One token per word would make long contexts expensive; one token per character would make them enormous.</li>
+    <li><strong>Sequences must stay short.</strong> A token for a frequent chunk like <code>ing</code> uses one context position for three letters.</li>
     <li><strong>New text must remain representable.</strong> Names, typos, code, emoji, and words the trainer never saw still need an encoding.</li>
   </ul>
   <p>Subword tokenization is the compromise: frequent chunks become single tokens; rare strings decompose into smaller pieces. The <strong>tokenizer</strong> is the model that learned those chunks, and it ships <em>with</em> the language model. Using the wrong tokenizer is like feeding a program the wrong character encoding: everything runs, nothing means what you think.</p>
@@ -90,7 +90,7 @@
   <p>A character-level vocabulary fails on characters absent from its training corpus. A byte-level vocabulary starts with <strong>all 256 possible byte values</strong>. Any valid UTF-8 string can therefore be represented — at worst as one token per byte. There is no <code>[UNK]</code> fallback for a valid Unicode character.</p>
   <p>GPT-2 maps bytes to visible Unicode symbols so whitespace and control bytes can appear safely in vocabulary files: space becomes <code>Ġ</code>, newline becomes <code>Ċ</code>, and byte zero becomes <code>Ā</code>. The symbols are only a display/encoding trick — the underlying unit is still a byte.</p>
 
-  <div class="callout"><strong>The decoder’s subtle job:</strong> a token may end halfway through a multi-byte character. That is legal. The decoder must buffer token bytes and emit text only when it has a complete UTF-8 sequence. You saw the same pending-buffer trick in <code>run.c</code>’s <code>decode()</code>.</div>
+  <div class="callout">Suppose the first token of <code>🙂</code> contains only <code>F0</code>. A streaming UTF-8 decoder keeps that byte until <code>9F 99 82</code> arrives. The Python lab decodes a whole string at once, so it can join all the token bytes first.</div>
 
   <h2>4 · BPE: training vs encoding</h2>
   <p>BPE (byte-pair encoding) began as a compression algorithm. Tokenizers use it to build a vocabulary of useful chunks. The important distinction:</p>
@@ -132,13 +132,16 @@
   <h3>Now watch it happen</h3>
   <div class="widget" id="bpe-lab"></div>
 
-  <p><strong>Try these:</strong></p>
+  <p>Keep <strong>Pre-tokenize first</strong> checked. Predict each result before moving the slider.</p>
   <ol>
-    <li>Set merge rules to <strong>0</strong>. Why does token count equal UTF-8 byte count?</li>
-    <li>Set them to <strong>all</strong>. Why do the four words collapse to four tokens?</li>
-    <li>Turn pre-tokenization off. What new merges become possible across spaces?</li>
-    <li>Replace the text with <code>newest</code>. Follow the merge trace and name the rank that creates the final token.</li>
+    <li>Keep the default text <code>lower lowest newest widest</code>. How many tokens do you expect with zero rules? How many with all 31? Count the spaces too.</li>
+    <li>Enter <code>newest</code>. Set the slider to 9 rules, then to 10. Which two pieces does the tenth rule join?</li>
+    <li>Add one space before <code>newest</code> and enable all 31 rules. Which token contains the space? Check the decoded text below the trace.</li>
   </ol>
+  <details><summary>Check your predictions</summary>
+    <p>With zero rules, the default text takes 26 tokens, one for each byte. With all 31 rules, the four tokens are <code>lower</code>, <code>Ġlowest</code>, <code>Ġnewest</code>, and <code>Ġwidest</code>. Each <code>Ġ</code> represents a space in the input.</p>
+    <p>Nine rules leave <code>new</code> and <code>est</code>. Ranks start at zero, so the tenth rule has rank 9 and joins them into <code>newest</code>. With the leading space and all rules, rank 29 joins the space and the word into <code>Ġnewest</code>.</p>
+  </details>
 
   <h2>5 · Three tokenizer families you must recognize</h2>
   <div class="compare-grid">
@@ -200,22 +203,25 @@
   <p>The safe implementation does <strong>not</strong> concatenate everything and then parse the whole string. It inserts each trusted marker directly, tokenizes the system message with special-token parsing disabled, inserts the next trusted marker, tokenizes the user message with parsing disabled, and so on. That way marker-like user text stays ordinary. The template is model-specific metadata; in GGUF you will find keys such as <code>tokenizer.chat_template</code>. A “the model ignores my system prompt” bug is often a template/tokenizer mismatch, not a reasoning failure.</p>
 
   <h2>8 · Connect this to the engine you will read</h2>
-  <p>In Phase 1 you will open Karpathy’s <code>run.c</code>. Its tokenizer is deliberately small:</p>
+  <p>Follow one token through Karpathy's C engine. Search for these function names in the <a href="https://github.com/karpathy/llama2.c/blob/master/run.c">upstream run.c source</a>.</p>
   <table>
     <tr><th>Function / data</th><th>What it does</th><th>Lesson 0002 connection</th></tr>
-    <tr><td><code>tokenizer_init</code></td><td>Reads the 256-byte header, then score + length + bytes for 32,000 vocab entries</td><td>The vocabulary file is the learned token table</td></tr>
+    <tr><td><code>build_tokenizer</code></td><td>Reads one integer for the maximum token length, then a score, length, and bytes for each entry</td><td>The model supplies the vocabulary size</td></tr>
     <tr><td><code>sorted_vocab</code> / <code>str_lookup</code></td><td>Pre-sorts strings and binary-searches for a match</td><td>A fast lookup structure over the same idea as your Python dictionary</td></tr>
-    <tr><td><code>encode</code></td><td>Greedy longest-match “fake BPE”</td><td>An approximation of real SentencePiece segmentation</td></tr>
-    <tr><td><code>decode</code></td><td>Maps IDs to bytes and buffers incomplete UTF-8</td><td>The pending-buffer trick from §3</td></tr>
+    <tr><td><code>encode</code></td><td>Looks up each code point, falls back to byte IDs, then repeatedly merges the eligible adjacent pair with the highest stored score</td><td>The playground expresses merge priority as a rank. Here the merged entry's score determines priority.</td></tr>
+    <tr><td><code>decode</code></td><td>Returns the piece for one ID, converting a byte label such as <code>&lt;0xF0&gt;</code> to its raw byte</td><td>One piece can contain only part of a UTF-8 character</td></tr>
   </table>
-  <p>Production llama.cpp loads the model’s real tokenizer instead of using the classroom approximation. The lesson is not “this is exactly how every engine tokenizes”; it is “here is a complete, readable tokenizer so the real one has nowhere to hide.”</p>
+  <p>The <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py">Phase 3 NumPy reference</a> uses a simpler encoder. At each byte position it takes the longest matching vocabulary prefix. Its IDs can differ from those of the C engine even with the same vocabulary.</p>
+
+  <h3 id="prefix-reuse">Which prompt tokens can the engine reuse?</h3>
+  <div class="widget" id="prefix-lab"></div>
 
   <h2>9 · Build lab: your own byte-level BPE</h2>
   <p>Now turn recognition into skill. The lab has a complete reference, a stub for your implementation, and tests.</p>
   <div class="lab-file"><strong>Start here:</strong> <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0002-tokenizer/README.md">labs/0002-tokenizer/README.md</a> — experiments, commands, debugging checklist, exit criteria.</div>
   <div class="lab-file"><strong>Your workspace:</strong> <code>labs/0002-tokenizer/work/tokenizer.py</code> — four milestones: pairs/merge, training, encode/decode, save/load.</div>
   <div class="lab-file"><strong>Answer key:</strong> <code>labs/0002-tokenizer/reference/tiny_bpe.py</code> — open only after attempting each function.</div>
-  <div class="lab-file"><strong>Proof:</strong> <code>labs/0002-tokenizer/tests/</code> — twenty-one Python tests (tokenizer behavior + lesson-page integrity + milestone-checker regressions), Node tests for the BPE and special-token cores, and an Edge/Chrome security/mobile smoke test.</div>
+  <div class="lab-file">The <code>labs/0002-tokenizer/tests/</code> directory contains the Python lab checks, Node tests for the BPE and special-token examples, and a browser test for the lesson widgets.</div>
 
   <p>Quickstart from the repository root:</p>
   <pre><code>py -3 labs/0002-tokenizer/reference/tiny_bpe.py train --corpus labs/0002-tokenizer/corpus.txt --merges 100 --save labs/0002-tokenizer/tokenizer.json
@@ -240,6 +246,29 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
   <div class="quiz" id="final-quiz"></div>
   <p class="aside">Retry the misses tomorrow before Lesson 0003. If you can explain every answer in your own words — not just pick it — the tokenizer is no longer a black box.</p>
 
+  <h2>12 · Optional research lab: what counts as one step?</h2>
+  <h3>Compare the same words under two merge settings</h3>
+  <p>Copy <code>newest</code> and its Hindi translation <code lang="hi">नवीनतम</code> into the <a href="#bpe-lab">BPE playground</a>, one at a time. Keep <strong>Pre-tokenize first</strong> checked. For each word, record the byte and token counts with zero rules, then with all 31. Check that <strong>Decoded</strong> reproduces the word in all four runs.</p>
+
+  <details><summary>Compare your measurements</summary>
+    <table>
+      <tr><th>Input</th><th>UTF-8 bytes</th><th>Tokens with 0 rules</th><th>Tokens with 31 rules</th></tr>
+      <tr><td><code>newest</code></td><td>6</td><td>6</td><td>1</td></tr>
+      <tr><td><code lang="hi">नवीनतम</code></td><td>18</td><td>18</td><td>18</td></tr>
+    </table>
+    <p>Each word has six Unicode code points. Each Hindi code point here occupies three UTF-8 bytes. The toy table includes rules that build <code>newest</code>. None of its rules join the bytes in <code lang="hi">नवीनतम</code>, so the word still takes 18 context positions. A tokenizer trained on Hindi can learn those merges.</p>
+  </details>
+
+  <p>Lesson 0001 estimates generated tokens per second. To compare output across tokenizers on a fixed text, divide the UTF-8 bytes it contains by the time spent generating it. For example, 20 tokens/s at an average of 3 text bytes/token gives 60 text bytes/s. These bytes count the emitted text. Lesson 0001's bandwidth denominator counts model weights read from memory.</p>
+  <p>Brahma and colleagues compared tokenizers across 17 Indian languages. At a vocabulary size of 128,000, their BPE tokenizers averaged 1.717 tokens per word without script-specific normalization and 1.664 with it. They evaluated language tasks separately, so readers can distinguish shorter encodings from changes in task accuracy. See Table 2 in <a href="https://aclanthology.org/2026.findings-acl.1632/">Multilingual Tokenization through the Lens of Indian Languages (ACL Findings, 2026)</a>.</p>
+
+  <h3>What if the main transformer reads groups of bytes?</h3>
+  <p>The Byte Latent Transformer (BLT) groups neighboring bytes into variable-length <strong>patches</strong>. It estimates uncertainty about the next byte to choose patch boundaries. Predictable stretches can form long patches. A small encoder summarizes each patch, the large transformer works on those summaries, and a small decoder predicts individual bytes. See Figure 2 in <a href="https://aclanthology.org/2025.acl-long.453/">Byte Latent Transformer (ACL, 2025)</a>.</p>
+  <p>Suppose a 120-byte passage averages 5 bytes per patch. The large transformer sees <code>120 ÷ 5 = 24</code> patch positions. The local encoder and decoder still work on bytes. To measure end-to-end speed, time the full model on the same passage.</p>
+
+  <h3>Apply the measurements</h3>
+  <div class="quiz" id="tokenizer-stretch-quiz"></div>
+
   <h2>Primary sources for this lesson</h2>
   <ol>
     <li><a href="https://www.youtube.com/watch?v=zduSFxRajkE">Andrej Karpathy — “Let’s build the GPT Tokenizer”</a> — the main event: BPE from scratch, byte-level tricks, and real tokenizer pathologies.</li>
@@ -258,6 +287,7 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
 
 <script src="../assets/dom.js"></script>
 <script src="../assets/bpe-core.js"></script>
+<script src="../assets/prefix-lab.js"></script>
 <script src="../assets/byte-lab.js"></script>
 <script src="../assets/bpe-playground.js"></script>
 <script src="../assets/special-token-core.js"></script>
@@ -273,21 +303,22 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
       why: "The checkpoint is an array of weights plus a small header. The tokenizer and engine are separate artifacts that know how to use those numbers."
     },
     {
-      q: "One forward pass returns:",
-      options: ["The complete finished response text", "A single character, nothing further", "One probability per vocabulary token", "Updated memory of your conversation"],
+      q: "Which values does the model return for the next position?",
+      options: ["The complete finished response text", "A single character, nothing further", "One logit per vocabulary token", "Updated memory of your conversation"],
       correct: 2,
-      why: "The model outputs scores over its vocabulary. The sampler picks an ID; the decoder turns that ID into text."
+      why: "Each logit scores a possible next token. Softmax converts those scores to probabilities when the sampler needs them."
     },
     {
-      q: "Generating a token is slow mainly because:",
+      q: "A dense model fits in memory and generates one reply at a time. What often limits its token rate?",
       options: ["Weights must stream from memory", "The math operations are hard", "Disk reads happen each token", "Numbers get retrained each step"],
       correct: 0,
-      why: "Decode touches nearly every weight once per token. Moving those bytes, not the arithmetic, is the bottleneck."
+      why: "Each new token uses most of the weights. When reading those weights takes most of the time, memory bandwidth limits the rate."
     }
   ]);
 
   ByteLab.mount(document.getElementById("byte-lab"));
   BpePlayground.mount(document.getElementById("bpe-lab"));
+  PrefixLab.mount(document.getElementById("prefix-lab"));
   SpecialTokenLab.mount(document.getElementById("special-lab"));
   TokenizerForensics.mount(document.getElementById("forensics"));
 
@@ -344,7 +375,7 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
       q: "Why can one emoji cost several tokens?",
       options: ["Emoji never appear in training", "Tokenizers only accept ASCII text", "Each pixel becomes a token", "Its UTF-8 encoding uses bytes"],
       correct: 3,
-      why: "An emoji is one code point but usually four UTF-8 bytes. Without a learned merge, those bytes can become four base tokens."
+      why: "The smiley 🙂 takes four UTF-8 bytes. Without a merge, it takes four byte tokens. Some emoji contain several code points and take even more bytes."
     },
     {
       q: "Why does a trailing space sometimes matter?",
@@ -353,16 +384,36 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
       why: "Space+word chunks are common tokens. A visible trailing space may change the byte sequence and therefore the IDs."
     },
     {
-      q: "The llama2.c tokenizer approximates BPE using:",
-      options: ["A trained neural routing network", "Random subword sampling each request", "Greedy longest vocabulary string matching", "Word dictionary lookup without fragments"],
+      q: "How does upstream run.c choose the next pair to merge?",
+      options: ["Choose the longest matching prefix", "Count pairs in this prompt", "Choose the highest scoring pair", "Pick the smallest token ID"],
       correct: 2,
-      why: "run.c tries the longest matching vocabulary string at each position. Karpathy calls it fake BPE; production engines load the real tokenizer."
+      why: "For each adjacent pair, encode looks up the joined piece in the vocabulary. It merges the candidate with the highest stored score, then checks the new neighbors."
     },
     {
       q: "Byte-level tokenization round-trips Unicode because:",
       options: ["Tokens preserve the underlying bytes", "Models memorize every Unicode character", "Decoding ignores all non-ASCII bytes", "Tokenizers normalize everything to English"],
       correct: 0,
       why: "Decode concatenates token bytes before UTF-8 decoding. Even tokens that split a character preserve the information needed to reconstruct it."
+    }
+  ]);
+  LabQuiz.mount(document.getElementById("tokenizer-stretch-quiz"), [
+    {
+      q: "Why does नवीनतम still take 18 tokens when you enable all 31 playground rules?",
+      options: ["The decoder removes vowel signs", "No rule matches those bytes", "The input contains eighteen words", "UTF-8 forbids merging those bytes"],
+      correct: 1,
+      why: "The toy vocabulary can represent every byte, but its hand-authored rules cover English fragments. The Hindi word round-trips with one token per byte."
+    },
+    {
+      q: "Two engines generate the same passage using different tokenizers. Which rate compares their text output directly?",
+      options: ["Model vocabulary entries per layer", "Peak memory bandwidth per device", "Input context positions per prompt", "Generated UTF-8 bytes per second"],
+      correct: 3,
+      why: "Use the byte length of the same output text and the measured generation time. Tokens per second can differ because tokenizers split that text differently."
+    },
+    {
+      q: "BLT groups 96 bytes into patches averaging 6 bytes. How many positions does its large transformer process?",
+      options: ["Six patch positions", "Ninety-six patch positions", "Sixteen patch positions", "Thirty-two patch positions"],
+      correct: 2,
+      why: "Dividing 96 by 6 gives 16 patch positions. The local decoder still predicts bytes, so the patch count alone cannot tell you the elapsed time."
     }
   ]);
 </script>

@@ -1,10 +1,5 @@
 /* tok-rate-calculator.js — the Lesson 0001 prediction machine.
-   Implements the one rule of thumb:
-     tokens/sec ≈ effective bandwidth (GB/s) ÷ bytes of weights per token
-   Convenient units: params in billions × bytes/param = GB touched per token.
-   Machine presets use EFFECTIVE bandwidth (~60–75% of peak) for the user's
-   actual hardware. Rule of thumb only: ignores KV cache, activation traffic,
-   kernel efficiency — later lessons refine it. */
+   Decode estimate: bandwidth in GB/s divided by GB of active weights per token. */
 
 window.TokRateCalc = (function () {
   var MACHINES = [
@@ -16,8 +11,8 @@ window.TokRateCalc = (function () {
   var QUANTS = [
     { id: "fp32", label: "fp32 — 4 bytes/param (training precision)",       b: 4 },
     { id: "fp16", label: "fp16 / bf16 — 2 bytes/param",                     b: 2 },
-    { id: "int8", label: "int8 — 1 byte/param (Q8_0-class)",                b: 1 },
-    { id: "int4", label: "int4 — 0.5 bytes/param (Q4_K-class)",             b: 0.5 }
+    { id: "int8", label: "int8 — 1 byte/param before overhead",              b: 1 },
+    { id: "int4", label: "int4 — 0.5 bytes/param before overhead",           b: 0.5 }
   ];
   var SIZES = [
     { p: 0.015, label: "0.015 B — stories15M (this lab's Phase 1 model)" },
@@ -41,16 +36,7 @@ window.TokRateCalc = (function () {
   }
 
   function fmt(n) {
-    return n.toLocaleString(undefined, { maximumFractionDigits: n < 100 ? 1 : 0 });
-  }
-
-  function verdict(t) {
-    if (t >= 200) return "basically instant";
-    if (t >= 60)  return "snappy";
-    if (t >= 20)  return "a comfortable reading pace";
-    if (t >= 8)   return "usable, a little labored";
-    if (t >= 3)   return "patience required";
-    return "painful";
+    return n.toLocaleString(undefined, { maximumSignificantDigits: 3 });
   }
 
   function mount(el) {
@@ -60,15 +46,15 @@ window.TokRateCalc = (function () {
       '  <label>Machine <select id="trc-machine"></select></label>' +
       '  <label>Model size (total parameters) <select id="trc-size"></select></label>' +
       '  <label>Quantization <select id="trc-quant"></select></label>' +
-      '  <label style="display:none">Custom effective bandwidth, GB/s <input type="number" id="trc-bw" min="1" max="3000" step="1" value="35"></label>' +
-      '  <label style="display:none">Custom usable memory, GB <input type="number" id="trc-mem" min="0.5" max="512" step="0.5" value="11"></label>' +
+      '  <label style="display:none">Custom effective bandwidth, GB/s <input type="number" id="trc-bw" min="1" max="3000" step="any" value="35" required></label>' +
+      '  <label style="display:none">Custom usable memory, GB <input type="number" id="trc-mem" min="0.5" max="512" step="any" value="11" required></label>' +
       '</div>' +
       '<details style="margin-top:.6rem"><summary>Mixture-of-Experts? (peek ahead)</summary>' +
-      '  <p style="margin:.4rem 0;font-size:.85rem;color:var(--ink-soft)">MoE models multiply only their <em>active</em> experts per token, but store <em>all</em> parameters in memory. So: memory follows total, speed follows active.</p>' +
-      '  <label>Active parameters, B <input type="number" id="trc-active" min="0.1" step="0.1" placeholder="e.g. 5.4 for a 26B MoE"></label>' +
+      '  <p style="margin:.4rem 0;font-size:.85rem;color:var(--ink-soft)">Count the shared layers and the experts used for one token. All experts count toward the memory budget. Leave this field empty for a dense model.</p>' +
+      '  <label>Active parameters, B <input type="number" id="trc-active" min="0" step="any" placeholder="e.g. 5.4 for a 26B MoE"></label>' +
       '</details>' +
-      '<div id="trc-out" style="margin-top:1rem"></div>' +
-      '<p class="cite" style="margin-top:.8rem">Rule of thumb: ignores the KV cache, activation traffic, and kernel efficiency (presets already assume <em>effective</em> bandwidth — roughly 60–75% of the peak number on a spec sheet). Later lessons add the missing pieces.</p>';
+      '<div id="trc-out" style="margin-top:1rem" aria-live="polite"></div>' +
+      '<p class="cite" style="margin-top:.8rem">The estimate assumes one sequence and one read of each active weight per generated token. Quantization scales, higher-precision tensors, the KV cache, and working buffers can increase memory use. Machine presets are illustrative.</p>';
 
     var machineSel = el.querySelector('#trc-machine');
     var sizeSel = el.querySelector('#trc-size');
@@ -76,6 +62,7 @@ window.TokRateCalc = (function () {
     var bwIn = el.querySelector('#trc-bw');
     var memIn = el.querySelector('#trc-mem');
     var activeIn = el.querySelector('#trc-active');
+    var output = el.querySelector('#trc-out');
 
     fill(machineSel, MACHINES, function (m) { return m.label; });
     fill(sizeSel, SIZES, function (s) { return s.label; });
@@ -88,49 +75,46 @@ window.TokRateCalc = (function () {
       var custom = m.id === "custom";
       el.querySelectorAll('.controls label')[3].style.display = custom ? "block" : "none";
       el.querySelectorAll('.controls label')[4].style.display = custom ? "block" : "none";
-      var bw = custom ? (+bwIn.value || 35) : m.bw;
-      var mem = custom ? (+memIn.value || 11) : m.mem;
+      if (custom && (!bwIn.validity.valid || !memIn.validity.valid)) {
+        output.textContent = 'Enter a bandwidth between 1 and 3,000 GB/s and usable memory between 0.5 and 512 GB.';
+        return;
+      }
+      var bw = custom ? bwIn.valueAsNumber : m.bw;
+      var mem = custom ? memIn.valueAsNumber : m.mem;
 
       var s = SIZES[+sizeSel.value];
       var q = QUANTS[+quantSel.value];
-      var gbWeights = s.p * q.b;          // what memory must hold
-      var active = s.p;
-      var moeDetails = el.querySelector('details');
-      var activeVal = parseFloat(activeIn.value);
-      if (activeVal > 0) active = activeVal;   // MoE: speed follows active params
-      var gbPerTok = active * q.b;             // what each token actually touches
+      activeIn.max = s.p;
+      var active = activeIn.value === '' ? s.p : activeIn.valueAsNumber;
+      if (!activeIn.validity.valid || active <= 0) {
+        output.textContent = 'Under Mixture-of-Experts, enter more than zero and at most ' + fmt(s.p) + ' billion active parameters, or clear the field for a dense model.';
+        return;
+      }
+      var gbWeights = s.p * q.b;
+      var gbPerTok = active * q.b;
 
       var tps = bw / gbPerTok;
-      var fits = gbWeights <= mem;
       var headroom = mem - gbWeights;
+      var fitLine = '<span class="badge fits">weights fit</span> ' + fmt(headroom) + ' GB remains for overhead and runtime memory.';
+      if (headroom === 0) {
+        fitLine = '<span class="badge nofit">no runtime headroom</span> The weights alone use the entire budget.';
+      } else if (headroom < 0) {
+        fitLine = '<span class="badge nofit">weights exceed budget</span> The weights alone exceed the budget by ' + fmt(-headroom) + ' GB.';
+      }
 
-      var badge = fits
-        ? '<span class="badge fits">fits</span>'
-        : '<span class="badge nofit">does not fit</span>';
-      var fitLine = fits
-        ? ' leaving ~' + fmt(headroom) + ' GB for the KV cache and apps'
-        : ' — this is where offloading or a smaller quant enters the story (Phase 5)';
-
-      el.querySelector('#trc-out').innerHTML =
-        '<p style="margin:.2rem 0">Weights: <strong>' + fmt(gbWeights) + ' GB</strong> on disk and in memory — ' +
-        'needs ' + fmt(mem) + ' GB usable: ' + badge + fitLine + '.</p>' +
-        '<p style="margin:.6rem 0 .2rem">Predicted generation: <strong>' + fmt(tps) + ' tokens/sec</strong>' +
-        ' ≈ ' + fmt(tps * 0.75) + ' words/sec' +
-        (active < s.p ? ' (speed from ' + active + ' B active; memory from ' + s.p + ' B total)' : '') +
-        ' — ' + verdict(tps) + '.</p>';
+      output.innerHTML =
+        '<p style="margin:.2rem 0">The weights use an estimated <strong>' + fmt(gbWeights) + ' GB</strong> of the ' + fmt(mem) + ' GB budget. ' + fitLine + '</p>' +
+        '<p style="margin:.6rem 0 .2rem">If the model fits in memory, the bandwidth estimate is ' +
+        fmt(bw) + ' GB/s ÷ ' + fmt(gbPerTok) + ' GB/token ≈ <strong>' + fmt(tps) + ' tokens/sec</strong>.' +
+        (active < s.p ? ' This uses ' + fmt(active) + ' B active parameters per token.' : '') +
+        (headroom <= 0 ? ' This budget cannot support that in-memory estimate.' : '') + '</p>';
     }
 
     [machineSel, sizeSel, quantSel, bwIn, memIn, activeIn].forEach(function (inp) {
       inp.addEventListener('input', recompute);
       inp.addEventListener('change', recompute);
     });
-    moeDetailsHook(el, recompute);
     recompute();
-  }
-
-  /* opening/closing a <details> doesn't fire input events — hook it */
-  function moeDetailsHook(el, recompute) {
-    el.querySelector('details').addEventListener('toggle', recompute);
   }
 
   return { mount: mount };

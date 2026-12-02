@@ -38,7 +38,8 @@ class LessonPageTests(unittest.TestCase):
         cls.collector.feed(cls.html)
 
     def test_widget_mount_points_exist(self) -> None:
-        required = {"warmup", "byte-lab", "bpe-lab", "special-lab", "forensics", "final-quiz"}
+        required = {"warmup", "byte-lab", "bpe-lab", "special-lab", "forensics",
+                    "prefix-lab", "final-quiz", "tokenizer-stretch-quiz"}
         self.assertTrue(required.issubset(set(self.collector.ids)))
 
     def test_no_duplicate_static_ids(self) -> None:
@@ -50,6 +51,7 @@ class LessonPageTests(unittest.TestCase):
             "../assets/bpe-core.js",
             "../assets/byte-lab.js",
             "../assets/bpe-playground.js",
+            "../assets/prefix-lab.js",
             "../assets/special-token-core.js",
             "../assets/special-token-lab.js",
             "../assets/tokenizer-forensics.js",
@@ -83,7 +85,7 @@ class LessonPageTests(unittest.TestCase):
 
     def test_quiz_answers_are_distributed_and_equal_length(self) -> None:
         matches = re.findall(r"options: \[([^\n]*)\],\n      correct: (\d+),", self.html)
-        self.assertEqual(len(matches), 15)
+        self.assertEqual(len(matches), 18)
         correct_positions = [int(correct) for _, correct in matches]
         self.assertGreater(len(set(correct_positions)), 1, "correct answers must not all be first")
         for options_text, correct in matches:

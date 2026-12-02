@@ -12,6 +12,8 @@
   <div id="forensics"></div>
   <div id="quiz1"></div>
   <div id="quiz2"></div>
+  <iframe hidden title="Inference lesson" id="inference-page" src="../../../lessons/0001-what-actually-happens-when-you-run-a-model.html"></iframe>
+  <iframe hidden title="Tokenizer lesson" id="tokenizer-page" src="../../../lessons/0002-the-tokenizer.html"></iframe>
   <pre id="smoke-results">not run</pre>
 </article>
 <script src="../../../assets/dom.js"></script>
@@ -20,7 +22,7 @@
 <script src="../../../assets/tokenizer-forensics.js"></script>
 <script src="../../../assets/quiz.js"></script>
 <script>
-(function () {
+window.addEventListener("load", function () {
   var results = {};
   try {
     SpecialTokenLab.mount(document.getElementById("special"));
@@ -71,14 +73,91 @@
       !!document.getElementById("labquiz-2-score") &&
       document.getElementById("labquiz-1-score") !== document.getElementById("labquiz-2-score");
 
+    var inference = document.getElementById("inference-page").contentDocument;
+    var tokenizer = document.getElementById("tokenizer-page").contentDocument;
+    function gradeForwardPass(quiz) {
+      var option = Array.from(quiz.querySelectorAll("button.opt")).find(function (button) {
+        return /logit|raw score/i.test(button.textContent);
+      });
+      if (!option) return false;
+      option.click();
+      return option.classList.contains("correct") && quiz.querySelector(".score").textContent.includes("1 correct");
+    }
+    results.inferenceScoresLogits = gradeForwardPass(inference.getElementById("quiz"));
+    results.warmupScoresLogits = gradeForwardPass(tokenizer.getElementById("warmup"));
+
+    function selectPreset(id, label) {
+      var select = inference.getElementById(id);
+      select.selectedIndex = Array.from(select.options).findIndex(function (item) {
+        return item.textContent.startsWith(label);
+      });
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    selectPreset("trc-machine", "GTX 1650");
+    selectPreset("trc-size", "7 B");
+    selectPreset("trc-quant", "int4");
+    results.gpuMemoryVerdict = inference.querySelector("#trc-out .badge").textContent;
+    function encodeNewest(ruleCount) {
+      tokenizer.getElementById("bpe-input").value = "newest";
+      var limit = tokenizer.getElementById("bpe-limit");
+      limit.value = ruleCount;
+      limit.dispatchEvent(new Event("input", { bubbles: true }));
+      return Array.from(tokenizer.querySelectorAll("#bpe-output .final-token strong"), function (chip) {
+        return chip.textContent;
+      }).join(" ");
+    }
+    results.newestAtNine = encodeNewest(9);
+    results.newestAtTen = encodeNewest(10);
+
+    function completeQuiz(quiz, answers) {
+      var questions = quiz.querySelectorAll(".q");
+      answers.forEach(function (answer, i) {
+        var button = Array.from(questions[i].querySelectorAll("button.opt")).find(function (candidate) {
+          return candidate.textContent === answer;
+        });
+        button.click();
+      });
+      return quiz.querySelector(".score").textContent;
+    }
+    results.draftQuiz = completeQuiz(inference.getElementById("inference-stretch-quiz"),
+      ["First token plus correction", "Ordinary by 2 ms", "Longer average accepted prefix"]);
+    results.patchQuiz = completeQuiz(tokenizer.getElementById("tokenizer-stretch-quiz"),
+      ["No rule matches those bytes", "Generated UTF-8 bytes per second", "Sixteen patch positions"]);
+
+    var secondPrompt = tokenizer.getElementById("prefix-prompt");
+    var blockSize = tokenizer.getElementById("prefix-block");
+    function reusablePositions() {
+      return Array.from(tokenizer.querySelectorAll("#prefix-ids small")).filter(function (chip) {
+        return chip.textContent.endsWith("reusable");
+      }).length;
+    }
+    results.reusableAtTwo = reusablePositions();
+    blockSize.value = "1";
+    blockSize.dispatchEvent(new Event("change"));
+    results.reusableAtOne = reusablePositions();
+    secondPrompt.value = "newest lowest newest lower";
+    secondPrompt.dispatchEvent(new Event("input"));
+    results.reusableAfterFirstEdit = reusablePositions();
+    secondPrompt.value = "";
+    secondPrompt.dispatchEvent(new Event("input"));
+    results.emptyPrefixClears = !tokenizer.querySelector("#prefix-ids small") &&
+      tokenizer.getElementById("prefix-result").textContent.includes("Enter a second prompt");
+
     results.status = results.templateSafe && results.mobileNoOverflow && results.xssEscaped &&
-      results.predictionLabels && results.revealAria && results.multipleQuizzes ? "PASS" : "FAIL";
+      results.predictionLabels && results.revealAria && results.multipleQuizzes &&
+      results.inferenceScoresLogits && results.warmupScoresLogits &&
+      /no runtime headroom/i.test(results.gpuMemoryVerdict) &&
+      results.newestAtNine === "new est" && results.newestAtTen === "newest" &&
+      results.draftQuiz.includes("3 / 3 answered · 3 correct") &&
+      results.patchQuiz.includes("3 / 3 answered · 3 correct") &&
+      results.reusableAtTwo === 2 && results.reusableAtOne === 3 &&
+      results.reusableAfterFirstEdit === 0 && results.emptyPrefixClears ? "PASS" : "FAIL";
   } catch (error) {
     results.status = "FAIL";
     results.error = String(error && error.stack || error);
   }
   document.getElementById("smoke-results").textContent = JSON.stringify(results);
-})();
+});
 </script>
 </body>
 </html>
