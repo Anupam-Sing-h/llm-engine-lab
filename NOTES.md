@@ -19,5 +19,5 @@ User preferences and working notes for designing lessons. Update as new preferen
 ## Open threads / to watch
 - If the C-newcomer gap shows up during Phase 1 exercises, insert a "reading C for Python people" mini-lesson before Phase 4 (the C port).
 - Lesson 0002 completed: tokenizer, with UTF-8 lab, BPE playground, special-token lab, forensics cards, Python build lab, tests, and printable field guide.
-- Lesson 0003 candidate: softmax + sampling (temperature, top-k, top-p, greedy loops) — maps to Phase 2 doc 03 and reuses the quiz/stepper components.
+- Lesson 0003 covers softmax and sampling. Lesson 0004 covers the KV cache, with a four-position attention trace, memory and paging labs, and an optional Python build lab.
 - Their GTX 1650 + iGPU machine means the offload lesson can use their own measured `-ngl` sweep — collect those numbers when Phase 5 starts.

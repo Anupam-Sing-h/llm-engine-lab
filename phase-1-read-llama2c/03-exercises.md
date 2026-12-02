@@ -18,7 +18,14 @@ Notes: printf the token *string* too (you have the tokenizer). This probe is exa
 
 **E3 — Top-k.** Add `-k <k>`: keep the k highest probabilities, renormalize, sample. Test `-k 1` (should equal greedy) and `-k 5 -t 1.5` vs plain `-t 1.5`.
 
-**E4 — Cache arithmetic.** Print, at startup: total checkpoint bytes, quantized weight bytes, RunState bytes, KV cache bytes, logits buffer bytes. Check them against your Phase 1 doc 01 theory table. The logits buffer for this model is 32000×4 = 128 KB — compare that to a layer's 0.33 MB of quantized weights and say what fraction of per-token traffic the classifier head is responsible for.
+**E4. Cache arithmetic.** Print the byte count after the key and value cache allocations in `malloc_run_state`. In upstream `run.c` the two buffers use `float` elements. Convert to `size_t` before multiplying and print with `%zu`.
+
+```c
+	size_t kv_bytes = 2 * (size_t)p->n_layers * p->seq_len * kv_dim * sizeof(*s->key_cache);
+	fprintf(stderr, "KV payload: %zu bytes\n", kv_bytes);
+```
+
+For Stories15M with six layers, 256 positions, and KV dimension 288, expect 3,538,944 bytes. Print the logits buffer separately. Its 32,000 FP32 values take 128,000 bytes. The classifier's weight reads are a separate part of the forward pass. [Lesson 0004's worked calculation](../lessons/0004-the-kv-cache.html#memory)
 
 ## Level 2 — controlled damage
 

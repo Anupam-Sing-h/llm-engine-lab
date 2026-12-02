@@ -1,59 +1,45 @@
-# 02 — The KV cache
+# 02. The KV cache
 
-The single most load-bearing optimization in inference. Everything about context windows, memory sizing, and half the flags in llama.cpp (`-c`, `-fa`, KV quantization) orbits this one idea.
+In [Lesson 0004](../lessons/0004-the-kv-cache.html), step through one attention head, calculate its storage, and share prompt prefixes between two requests.
 
-## 1. The problem it solves
+## What the cache saves
 
-Attention at position `pos` needs K and V for **every** position `0..pos`. Naive approach: recompute K,V for the whole prefix each token:
+At position `pos`, full causal attention compares the current query with keys at positions `0..pos`. It applies softmax to the scores and computes a weighted sum of the values. Each earlier key and value is already available because its layer computed it when the earlier token was processed. Causal attention prevents future tokens from changing those earlier results.
 
-- Token 200 of generation: recompute 200 K vectors and 200 V vectors per layer per token → total work grows as **O(n²)** over a sequence.
-- Worse: recomputing them means multiplying the *input* through Wk/Wv again — you pay weights-traffic you already paid.
+The engine appends one K/V pair per layer for the current position, then reads the permitted positions including the new pair. A prefix of `T` tokens requires `T` pairs per layer in the cache. A toy replay that rebuilds the K/V pairs for each newest query computes `1 + 2 + … + T` pairs. Cached full attention still scores `1 + 2 + … + T` positions across all `T` queries. This is linear work for the cached K/V projections and quadratic work for the sequence's full attention scores. A real uncached forward pass can also re-run the earlier queries every step.
 
-The fix: K and V depend only on *which token sat at position t and what the layers did below it* — they don't depend on future tokens. So compute each position's K,V **once**, store it, reuse it forever:
+Prefill processes the prompt and produces the first output token's logits at its last position. Decode feeds chosen IDs back in one at a time. For a prefix of `P` cached positions and `G` new forward steps, full attention scores `P × G + G × (G + 1) / 2` positions per query head during the new steps.
 
-```
-kcache[l][t], vcache[l][t]   computed at step t, read at every step > t
-```
+## Compute the cache size
 
-Generation becomes O(n) total. This is exactly the two big arrays you found in `run.c`'s RunState, and exactly why the score loop only ever *reads* `[0..pos]` and *writes* one slot per step.
+For equally wide K and V stored in the same format, with identical full-attention layers and equal sequence lengths:
 
-## 2. The size formula (memorize; you will use it in every sizing question)
-
-```
-KV bytes = 2 (K and V) × n_layers × n_kv_heads × head_size × seq_len × bytes_per_element
+```text
+KV payload bytes = 2 × layers × KV heads × head size × positions × bytes per element × sequences
 ```
 
-Worked examples, fp32, seq 4096:
+| Example | Layers | KV heads | Head size | Positions | Format | KV payload for one sequence |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Stories15M | 6 | 6 | 48 | 256 | FP32 | 3,538,944 bytes (3.375 MiB) |
+| Illustrative multi-head model | 32 | 32 | 128 | 4,096 | BF16 | 2 GiB |
+| Illustrative grouped-query model | 32 | 8 | 128 | 4,096 | BF16 | 512 MiB |
+| Same grouped-query model | 32 | 8 | 128 | 8,192 | BF16 | 1 GiB |
 
-| Model | layers | KV heads | head | KV cache |
-| --- | --- | --- | --- | --- |
-| Stories15M (tiny) | 6 | 6 | 48 | 3.5 MB |
-| Llama-2-7B | 32 | 32 | 128 | **2.1 GB** |
-| Llama-2-7B w/ GQA (8 KV heads) | 32 | 8 | 128 | **0.53 GB** |
-| Mistral-class w/ GQA | 32 | 8 | 128 | 0.53 GB |
+Grouped-query attention (GQA) shares each KV head among a group of query heads. With 32 query heads and eight KV heads, four queries share each pair of K and V projections. Multi-query attention shares one KV head. Read the actual counts from the checkpoint's architecture. [GQA paper](https://arxiv.org/abs/2305.13245)
 
-Read that table again with the weights in mind: a 7B Q4 model is ~3.8 GB of weights, and its cache can add another 0.5–2 GB. This is the completion of the Phase 0 question "what else eats VRAM" — and why a "4 GB fits a 7B Q4" claim is wrong in practice.
+When K and V differ in width or format, compute their byte terms separately. For hybrid attention, use the actual retained length and storage layout of each layer, then sum across layers. Three useful numbers while benchmarking are populated payload, allocated blocks or buffers, and total memory reserved by the engine. Scales, padding, shared prefixes, and preallocated capacity can make them differ.
 
-**GQA exists for this table.** Shrinking 32 KV heads → 8 cuts the cache 4× at negligible quality cost; it was introduced (and `n_kv_heads` added to configs) as a serving-economics move, not a quality move.
+## Track the right cost in a running engine
 
-## 3. Prefill vs decode, one more time, now with the cache in hand
+- **Context.** Live cache positions include both prompt and generated tokens that have entered a forward pass. Decode's full-attention reads grow with visible history. The cache competes with model weights and temporary buffers for memory.
+- **Paging and prefix reuse.** A block table lets a sequence grow across a pool. Two compatible requests can reference the same completed prefix blocks. Reuse saves prefill and storage for the shared part. Each request's new queries can still attend to the prefix. [PagedAttention paper](https://arxiv.org/abs/2309.06180) · [vLLM prefix cache](https://docs.vllm.ai/en/stable/design/prefix_caching/)
+- **Kernel traffic.** FlashAttention tiles exact attention and avoids storing a full matrix of intermediate scores in device memory. The persistent K/V cache remains the state for future positions. [FlashAttention paper](https://arxiv.org/abs/2205.14135)
+- **Precision and residency.** Quantizing K/V changes the bytes per element and can change outputs. Offloading shifts residency to another memory tier and adds transfers. Sliding-window layers can bound their retained history. Dropping old positions from a full-attention model changes its visible context. [Transformers cache strategies](https://huggingface.co/docs/transformers/kv_cache) · [vLLM quantized KV cache](https://docs.vllm.ai/en/stable/features/quantization/quantized_kvcache/)
 
-- **Prefill** (prompt): many tokens at once; each needs its K/V computed; cache gets filled bulk. This is GEMM-shaped (batch over prompt positions) — compute-bound, fast per token.
-- **Decode** (generation): one token at a time; one K/V write; a score vector against the whole cache. Memory-bound, slow per token. But note: each decode step also **reads the whole cache** (a few hundred MB in a big model) *in addition to* the weights. At long contexts this term dominates — the "long context slowdown" you feel in real chats is mostly cache reads growing with `pos`.
+## Measure it
 
-## 4. What real engines add on top
+1. Run the [offline Python trace](../labs/0004-kv-cache/README.md). Check attention outputs and operation counts for both paths.
+2. In [Phase 1 E4](../phase-1-read-llama2c/03-exercises.md), print the two cache allocations for Stories15M. Compare their sum with 3,538,944 bytes if your header matches the table. Record the shape and result in `LOG.md`.
+3. In a local engine, hold the model, offload settings, and generated token count fixed. Run a short and a long prompt. Write down prompt token counts, prefill time, decode tokens/s, and peak memory. Use several runs and record the median. Add a separate cold/warm pair to measure prefix reuse. Compare time to first token and the reported hit length.
 
-- **Context window management.** The cache is allocated for `-c` tokens; exceeding it means either truncation, sliding window (evict oldest), or (modern approach) re-processing. GGUF metadata declares the trained maximum; exceeding it degrades output even when the buffer exists.
-- **KV quantization.** The cache is K/V floats; quantize to int8 (or int4 with care) → halves/quarters cache memory and traffic. Riskier than weight quantization: attention scores are *outputs of a softmax over these values*, so error compounds across the softmax; still widely used at int8.
-- **FlashAttention.** The attention loop in `run.c` materializes a score vector per head. At long contexts the *scores* themselves become the memory problem (seq_len floats per head per step). FlashAttention tiles the computation through registers/SRAM so scores are never materialized in DRAM. A speed and memory win that changes nothing about the math — a pure kernel-engineering trick, and one of the most-cited kernels in the field.
-- **PagedAttention** (Phase 2 doc 06): the cache doesn't have to be one contiguous array per sequence.
-
-## 5. Measure-it drills
-
-**Drill 1 — cache arithmetic vs reality.** Take the 110M model (same 6 layers, dim 288): predict KV cache bytes at seq 256 from the formula, then verify against your E4 output from Phase 1. Both numbers in LOG.md.
-
-**Drill 2 — watch the cache grow.** Add to `my_run.c` a per-token stderr print of `pos`. Run 256 tokens. Nothing surprising in the number itself — the point is to *see* one write and `pos` reads happening 6× per token, and connect it to the drill below.
-
-**Drill 3 — long-context slowdown, your copy.** In any real engine, run a small model (1–3B Q4) with a short prompt and a long prompt (~8k tokens of filler). Measure decode tok/s in both cases. The drop you see at long context is cache-read traffic. Record both numbers; you'll re-derive the delta from the formula and find the same order of magnitude.
-
-One-sentence exit answer: **"The KV cache stores each position's K,V once, making generation O(n) instead of O(n²); its size is 2×layers×KV-heads×head_size×context×bytes — the memory line item that decides what fits after weights; GQA, KV quantization, sliding windows and FlashAttention are all attacks on it."**
+From memory, explain why the newest query uses earlier K/V pairs, how to find the cache bytes for a GQA layer, and why a long visible prefix still costs time at every full-attention decode step. Then use the same indexing in [NumPy milestone M3](../phase-3-build-numpy/STEPS.md#m3--rope--attention-with-kv-cache-one-layer).

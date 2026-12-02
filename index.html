@@ -15,7 +15,7 @@
     <h1>From running models<br>to building the engine.</h1>
     <p class="lede">A self-paced journey through what <em>actually</em> happens inside llama.cpp, Ollama, and LM Studio — from a checkpoint file on disk, through attention and quantization, to a working engine you wrote yourself.</p>
     <div class="home-actions">
-      <a class="btn" href="lessons/0003-softmax-and-sampling.html">Open Lesson 0003 · Softmax and sampling →</a>
+      <a class="btn" href="lessons/0004-the-kv-cache.html">Open Lesson 0004 · The KV cache →</a>
       <a class="btn secondary" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Start from Lesson 0001</a>
       <a class="btn secondary" href="reference/tokenizer-cheatsheet.html">Tokenizer field guide</a>
     </div>
@@ -33,7 +33,14 @@
 
   <div class="home-grid">
     <section class="home-card">
-      <p class="tag">Lesson 0003 · latest · 25 minutes</p>
+      <p class="tag">Lesson 0004 · latest · 45–60 min + build lab</p>
+      <h3>What does the KV cache remember?</h3>
+      <p>Trace one attention head, size a cache for your hardware, and see how two requests can share a prompt. Then reproduce the trace in Python.</p>
+      <p><a class="more" href="lessons/0004-the-kv-cache.html">Open Lesson 0004 →</a></p>
+    </section>
+
+    <section class="home-card">
+      <p class="tag">Lesson 0003 · 25 minutes</p>
       <h3>How does the sampler choose a token?</h3>
       <p>Start with four logits. Change the temperature, top-k, or top-p and watch which tokens survive. Keep the draw fixed to see exactly why the selected token changes.</p>
       <p><a class="more" href="lessons/0003-softmax-and-sampling.html">Open Lesson 0003 →</a></p>

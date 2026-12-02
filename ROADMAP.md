@@ -40,7 +40,7 @@ foundations  read        core        build       port to C   real        contrib
 
 **Exit criteria (one sentence each, from memory):**
 - Why greedy longest-match tokenization is "fake BPE" and what real BPE adds.
-- Why the KV cache turns O(n²) generation into O(n), and its exact memory formula.
+- Why the KV cache makes K/V projections linear in sequence length while full attention still scores a growing prefix, and how to compute the cache's size.
 - What temperature, top-k and top-p each do to the distribution and when each fails.
 - How int8 group quantization works, where its error comes from, and what Q4_K_M buys you over Q4_0.
 - Why tokens/sec ≈ bandwidth ÷ model bytes, and why prefill behaves differently from decode.

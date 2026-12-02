@@ -30,7 +30,7 @@ Five small structs hold the entire engine's state. Before anything else, write d
 - **Tokenizer** — the vocab strings, their scores, a sorted copy for lookup, and `max_token_length`.
 - **Sampler** — `temperature`, `topp`, the RNG state, and a `probindex` scratch array for top-p. Note how little state sampling needs: two floats and a dice roll.
 
-**Checkpoint quiz 1:** compute RunState sizes for Stories15M on paper. The KV cache is `n_layers × 2 × seq_len × kv_dim` floats. With dim=288, that's `6 × 2 × 256 × 288 × 4 bytes ≈ 3.5 MB`. Now compute it for a 7B model with GQA (dim=4096, 32 layers, 8 KV heads, seq 4096): you should get ~1.6 GB in fp32. *That* is why Phase 0 doc 01 asked what else eats VRAM besides weights.
+**Checkpoint quiz 1.** Compute the KV allocation for Stories15M. The cache holds `n_layers × 2 × seq_len × kv_dim` floats. With `kv_dim = 288`, the payload is `6 × 2 × 256 × 288 × 4 = 3,538,944 bytes`, or 3.375 MiB. Compute it again for a model with 32 layers, 32 query heads, eight KV heads, head size 128, 4,096 positions, and FP32. The payload is 1 GiB. [Lesson 0004's calculator](../lessons/0004-the-kv-cache.html#memory) can check both results.
 
 ## 2. `main` — the wiring
 
