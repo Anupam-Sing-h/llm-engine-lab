@@ -15,7 +15,7 @@
     <h1>From running models<br>to building the engine.</h1>
     <p class="lede">A self-paced journey through what <em>actually</em> happens inside llama.cpp, Ollama, and LM Studio — from a checkpoint file on disk, through attention and quantization, to a working engine you wrote yourself.</p>
     <div class="home-actions">
-      <a class="btn" href="lessons/0002-the-tokenizer.html">Open latest: Lesson 0002 →</a>
+      <a class="btn" href="lessons/0003-softmax-and-sampling.html">Open Lesson 0003 · Softmax and sampling →</a>
       <a class="btn secondary" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Start from Lesson 0001</a>
       <a class="btn secondary" href="reference/tokenizer-cheatsheet.html">Tokenizer field guide</a>
     </div>
@@ -33,7 +33,14 @@
 
   <div class="home-grid">
     <section class="home-card">
-      <p class="tag">Lesson 0002 · latest · 45–60 min + lab</p>
+      <p class="tag">Lesson 0003 · latest · 25 minutes</p>
+      <h3>How does the sampler choose a token?</h3>
+      <p>Start with four logits. Change the temperature, top-k, or top-p and watch which tokens survive. Keep the draw fixed to see exactly why the selected token changes.</p>
+      <p><a class="more" href="lessons/0003-softmax-and-sampling.html">Open Lesson 0003 →</a></p>
+    </section>
+
+    <section class="home-card">
+      <p class="tag">Lesson 0002 · 45–60 min + lab</p>
       <h3>The tokenizer: where text becomes numbers</h3>
       <p>Unicode code points, UTF-8 bytes, BPE training vs encoding, special tokens, chat templates, and why spaces, emoji, Hindi, and code split differently.</p>
       <p>Edit a prompt to see which cached tokens an engine can reuse. The optional research lab compares English and Hindi token counts and explores models that group bytes into patches.</p>
