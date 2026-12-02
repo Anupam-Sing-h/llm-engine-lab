@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Work through one attention head by hand, then trace the same calculation through the Stories15M model in llama2.c.">
+  <title>Foundations · Follow one attention head</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="lesson">
+  <header>
+    <p class="eyebrow">Phase 0 · Transformer anatomy · 20–30 minutes</p>
+    <h1>Follow one attention head</h1>
+    <p class="lede">Start with two short vectors. Turn them into queries, keys, and values, then use one query to mix the two values. The same operations run on 48-number vectors in Stories15M.</p>
+  </header>
+  <nav aria-label="On this page">
+    <a href="#projection">Project Q, K, and V</a> · <a href="#mix">Score and mix</a> · <a href="#stories15m">Use real model shapes</a> · <a href="#run-c">Trace the code</a>
+  </nav>
+
+  <section aria-labelledby="projection">
+    <h2 id="projection">Project three vectors from the same input</h2>
+    <p>A token ID first selects an embedding, a row of numbers from the model's weights. As that vector passes through the layers, attention and the feed-forward network add updates. The vector each layer receives is called the <strong>residual stream</strong>. Before attention, Stories15M applies RMSNorm. It divides the vector by the square root of its mean square plus a small stability constant, then multiplies each coordinate by a learned gain.</p>
+    <figure class="figure">
+      <div class="pipeline" role="list" aria-label="One attention head">
+        <div class="pipe-step" role="listitem"><strong>Normalize</strong>Rescale the vector at this layer</div>
+        <span class="pipe-arrow" aria-hidden="true">→</span>
+        <div class="pipe-step" role="listitem"><strong>Project Q, K, V</strong>Multiply by three learned matrices</div>
+        <span class="pipe-arrow" aria-hidden="true">→</span>
+        <div class="pipe-step" role="listitem"><strong>Score visible keys</strong>Use the current query and apply softmax</div>
+        <span class="pipe-arrow" aria-hidden="true">→</span>
+        <div class="pipe-step" role="listitem"><strong>Mix the values</strong>Use one weight per visible position</div>
+      </div>
+    </figure>
+    <p>A <strong>projection</strong> is a matrix times a vector. Each row of the matrix gives one output number by taking a dot product with the input. The model learned separate weights for the query Q, key K, and value V. The query and keys determine which positions receive weight. The values supply the vectors that get mixed.</p>
+    <p>Use one head with two numbers per vector. Assume the normalized vectors are <code>[2, 1]</code> at position 0 and <code>[1, 2]</code> at position 1. The matrices below are illustrative. For the arithmetic, leave out rotary position encoding. The real engine adds it after this step.</p>
+    <pre aria-label="The three toy projection matrices"><code>Wq = [[1, 0], [0,  1]]
+Wk = [[0, 1], [1,  0]]
+Wv = [[1, 1], [1, -1]]</code></pre>
+    <p>For position 1, the two rows of <code>Wv</code> give <code>1 × 1 + 1 × 2 = 3</code> and <code>1 × 1 − 1 × 2 = −1</code>. Check the other multiplications against the table.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Toy projections by token position">
+      <table>
+        <caption>Each position uses the same three matrices in this layer.</caption>
+        <thead><tr><th scope="col">Position</th><th scope="col">Input</th><th scope="col">Q</th><th scope="col">K</th><th scope="col">V</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">0</th><td>[2, 1]</td><td>[2, 1]</td><td>[1, 2]</td><td>[3, 1]</td></tr>
+          <tr><th scope="row">1</th><td>[1, 2]</td><td>[1, 2]</td><td>[2, 1]</td><td>[3, −1]</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="mix">
+    <h2 id="mix">Score the two positions and mix their values</h2>
+    <p>At position 1, use its query <code>[1, 2]</code>. Causal attention lets this query see positions 0 and 1, including the current position. The query from position 0 already did its work when that position was processed.</p>
+    <ol>
+      <li><strong>Dot and scale.</strong> Multiply matching coordinates and add. The scores are <code>(1 × 1 + 2 × 2) / √2 = 5 / √2</code> for position 0 and <code>(1 × 2 + 2 × 1) / √2 = 4 / √2</code> for position 1. The square-root divisor keeps typical score magnitudes in check as the head grows wider.</li>
+      <li><strong>Apply stable softmax.</strong> Subtract the larger score from both scores to get <code>[0, −1 / √2]</code>. Exponentiate to get about <code>[1, 0.493]</code>. Divide by their sum to get weights of about <code>[0.670, 0.330]</code>. The common factor cancels, and the largest exponential is now 1.</li>
+      <li><strong>Mix values.</strong> Multiply each value by its own position's weight and add coordinate by coordinate. The first coordinate stays 3 because both values start with 3. The second is about <code>0.670 × 1 + 0.330 × (−1) = 0.340</code>.</li>
+    </ol>
+    <p class="formula-card" id="worked-result">Position 1 head output ≈ <strong>[3, 0.340]</strong></p>
+    <p>Every future position brings its own query. Each earlier key and value can serve that new query again. Because causal attention blocks future inputs, appending tokens leaves earlier positions' layer activations unchanged. Save K and V for each position and layer. You can also reuse the same layer's trained matrices across positions, since they stay fixed during inference.</p>
+  </section>
+
+  <section aria-labelledby="stories15m">
+    <h2 id="stories15m">Replace the toy shapes with Stories15M</h2>
+    <p>Stories15M has six layers, each with six query heads and six KV heads. Its residual vector has 288 numbers, so one head is <code>288 / 6 = 48</code> numbers wide. Each of the three full projection matrices in a layer has shape <code>288 × 288</code>. One head uses the appropriate 48 rows from each matrix. Each layer has its own projection weights and receives a different residual vector, so it keeps its own K and V for the same token. <a href="https://github.com/karpathy/llama2.c#models">Stories15M model configuration</a>.</p>
+    <p>Before taking dot products, the engine applies <strong>rotary position encoding</strong>, also called <strong>RoPE</strong>. It rotates pairs of coordinates in each query and key by angles that depend on their token positions. The resulting dot product can reflect relative position. The engine leaves values as projected and keeps the rotated keys in the cache.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Stories15M attention tensor shapes">
+      <table>
+        <caption>One head in one layer at zero-based position 127.</caption>
+        <thead><tr><th scope="col">Quantity</th><th scope="col">Shape</th><th scope="col">What it describes</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Normalized input</th><td>288</td><td>Current position, before projection</td></tr>
+          <tr><th scope="row">Query</th><td>48</td><td>One head at position 127</td></tr>
+          <tr><th scope="row">Keys and values</th><td>128 × 48 each</td><td>One head's visible data at positions 0 through 127</td></tr>
+          <tr><th scope="row">Scores and weights</th><td>128 each</td><td>One number per visible position</td></tr>
+          <tr><th scope="row">Head output</th><td>48</td><td>Weighted sum of the 128 value vectors</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Concatenate the six head outputs to get 288 numbers. The learned output projection <code>Wo</code> mixes those coordinates and returns another 288-number vector. Add that update to the residual stream before the feed-forward network. After all six layers, the model's classifier produces one logit per vocabulary entry. Attention softmax works over visible positions. When the sampler uses softmax, it works over vocabulary entries. <a href="0003-softmax-and-sampling.html">Lesson 0003 · Softmax and sampling</a>.</p>
+  </section>
+
+  <section aria-labelledby="run-c">
+    <h2 id="run-c">Find each operation in the engine</h2>
+    <ol>
+      <li>In <code>forward</code>, start at <code>rmsnorm(s-&gt;xb, ...)</code>. The three <code>matmul</code> calls project the normalized input. In C, <code>s-&gt;k</code> and <code>s-&gt;v</code> already point into this layer's cache at the current position, so the calls write directly into the cache. The next loop rotates Q and the just-written K.</li>
+      <li>Find <code>h * head_size</code>, the offset to the head's query coordinates. In Stories15M, zero-based head 2 reads query coordinates 96 through 143. The score loop uses <code>t &lt;= pos</code>, so the write for the current position is visible. The next two operations are <code>softmax(att, pos + 1)</code> and <code>xb[i] += a * v[i]</code>.</li>
+      <li>Find the call that uses <code>w-&gt;wo</code>, then the residual addition <code>x[i] += s-&gt;xb2[i]</code>. In the NumPy reference, look for <code>keys @ qh / np.sqrt(hs)</code> and <code>att @ self.vcache[...]</code>. Its slice <code>:self.pos + 1</code> has the same inclusive logical range as the C loop.</li>
+    </ol>
+    <p><a href="https://github.com/karpathy/llama2.c/blob/master/run.c#L216-L304">Upstream attention code in run.c</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py#L218-L243">NumPy reference engine</a>.</p>
+    <details id="paper-check">
+      <summary>Try a second calculation on paper</summary>
+      <p>Compute the toy head output for position 0. Which keys can its query see? Then sketch the Stories15M head at position 2 and label the query width, score count, and head output width.</p>
+      <details>
+        <summary>Check your calculations</summary>
+        <p>At toy position 0, the only visible key is its own. Softmax gives that position weight 1, so the output is its value <code>[3, 1]</code>. At Stories15M position 2, one head has a 48-number query, three scores for positions 0–2, and a 48-number output. More visible positions change the score count. The head width stays 48.</p>
+      </details>
+    </details>
+  </section>
+
+  <nav class="footer-nav" aria-label="Course navigation">
+    <p><a href="../index.html#phase-0">Back to Foundations</a> · <a href="0004-the-kv-cache.html">Continue to Lesson 0004 · The KV cache</a></p>
+  </nav>
+</article>
+</body>
+</html>

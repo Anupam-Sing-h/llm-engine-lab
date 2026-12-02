@@ -25,7 +25,7 @@ Two structural facts worth saying out loud before the details:
 - **Residual stream.** `x` is a 288-float vector that flows top to bottom. Each sublayer (attention, FFN) does not *replace* `x` — it computes a contribution and **adds** it (`x = x + contribution`). Information from the embedding survives all the way to the end; layers refine it. When you later see `x += ...` in C, this is what it means.
 - **Norm-then-project.** Every sublayer normalizes its input first (RMSNorm), then projects. The norm weights are tiny vectors, one per layer, that scale each dimension back up after normalization.
 
-## 2. Attention (the part people find scary; it is two matmuls and a weighted sum)
+## 2. Self-attention
 
 For a single token, in one layer:
 
@@ -39,19 +39,19 @@ v   = Wv[l] @ xb   → (288)
 Then, per head `h` (6 heads, head_size 48):
 
 ```
-RoPE: rotate q and k by the position angle           # encodes WHERE the token is
-scores[t] = dot(q_h, key[t]_h) / sqrt(48)  for every earlier position t
+RoPE: rotate q and k by angles for the current position
+scores[t] = dot(q_h, key[t]_h) / sqrt(48)  for t = 0 through the current position
 scores    = softmax(scores)                          # weights that sum to 1
-out_h     = Σ_t scores[t] × value[t]_h               # weighted average of past values
+out_h     = Σ_t scores[t] × value[t]_h               # weighted sum of the visible values
 ```
 
 Concatenate the 6 heads' outputs → `Wo[l] @ (...)` → add to `x`.
 
-What attention *does*: each position builds a query ("what am I looking for?"), every earlier position built a key ("what do I offer?") and a value ("here's my content"). The score is a similarity match; softmax turns matches into a mixture recipe; the output is that mixture of values. That's the whole mechanism. The "attention heads learn relationships" story is what training made of this mechanism — the mechanism itself is the above, verbatim, in every transformer.
+The current query scores each visible key. Softmax gives one weight to each visible position, and the corresponding values supply the vectors to add. Work through all three projections and the weighted sum with two-number vectors in [Follow one attention head](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html).
 
 **GQA (grouped-query attention).** In big models there are fewer K/V heads than Q heads (e.g. 32 Q heads, 8 KV heads). Groups of Q heads share one K/V head. Why: K and V for every position get *cached* (next document explains the cache), so shrinking K/V heads shrinks the cache 4×. Stories15M has 6 = 6 (no GQA), but you'll see the general formula when you read `run.c`, and real models in Phase 2 doc 02.
 
-**RoPE (rotary position embedding).** Instead of adding a position vector, split each head's 48 dims into 24 (even, odd) pairs and rotate each pair by an angle proportional to position: pair i rotates by `pos × θ_i` where θ declines geometrically across pairs. Attention scores then depend on *relative* position (rotation difference), which is what language wants. `run.c` doesn't even compute the angles — they're **precomputed into the checkpoint** as `freq_cis_real`/`freq_cis_imag` tables of shape (seq_len, head_size/2). Phase 2's bigger engines compute them on the fly; same math.
+**RoPE (rotary position embedding).** Split each 48-number query and key into 24 pairs of coordinates. Rotate pair `i` by `pos × θ_i`, where the frequency `θ_i` decreases across pairs. When a query meets a key, the dot product sees the difference between their rotations. Upstream `run.c` computes the sines and cosines in `forward`, and the NumPy reference reads them from the checkpoint tables. [Upstream RoPE loop](https://github.com/karpathy/llama2.c/blob/master/run.c#L245-L260)
 
 ## 3. FFN (three matmuls and a gate)
 
@@ -59,13 +59,13 @@ What attention *does*: each position builds a query ("what am I looking for?"), 
 xb  = rmsnorm(x, rms_ffn_weight[l])       # (288)
 up  = W1[l] @ xb   → (768)   hidden
 gate = W3[l] @ xb  → (768)   hidden
-h   = gelu(up) * gate      elementwise   # SwiGLU-style: gate controls what survives
+h   = silu(up) * gate      elementwise   # SwiGLU
 x   = x + W2[l] @ h          back to 288
 ```
 
 Per layer this is 3 × 288 × 768 ≈ 0.66M multiplies — twice the cost of attention. FFN is where most parameters (and most compute) live in modern models. The gate structure (multiplying two projections) is why there are *three* matrices, not two.
 
-One historical wrinkle you'll hit in `run.c`: the tinyllamas were trained with **GELU** (Llama 1 style), so `run.c` implements GELU with the tanh approximation. Llama 2+ models use SiLU. Same role, slightly different curve. Read the `gelu()` function and note this — a classic gotcha when porting between model families.
+For Stories15M in upstream `run.c`, SiLU multiplies each `up` value by its sigmoid before the elementwise product. Use that C code when checking the activation in an engine port. [Upstream feed-forward block](https://github.com/karpathy/llama2.c/blob/master/run.c#L306-L323)
 
 ## 4. RMSNorm
 
@@ -85,7 +85,7 @@ After the last layer and a final RMSNorm, project `x` up to vocab size:
 logits = Wcls @ x    # (32000)
 ```
 
-`Wcls` would be another 32000×288 table — except it's almost always **tied**: the same matrix as the input embedding, read backwards. "Given this internal state, which word *is* this?" reuses the "which word was this" table. In the checkpoint, `run.c` detects tying by checking whether the file has extra bytes after the last tensor. One fewer 9.2M table to ship.
+With **weight tying**, `Wcls` reuses the same 32000×288 matrix as the input embedding. The embedding selects one row by token ID. The classifier takes a dot product with every row to produce logits. In this checkpoint format, a positive vocabulary count signals shared weights. A negative count signals a separate classifier, and its magnitude is the vocabulary size. [Upstream checkpoint reader](https://github.com/karpathy/llama2.c/blob/master/run.c#L127-L151)
 
 ## 6. The full tensor manifest (what's in the checkpoint file, in order)
 
@@ -114,5 +114,5 @@ Memorize the *kinds* (embedding, 4 attention matrices, 3 FFN matrices, 2 norm ve
 
 1. Why are there three FFN matrices and what does the gate multiplication accomplish that one matrix can't?
 2. A model with 32 Q heads and 8 KV heads: how many Q heads share each KV head, and what does that do to KV cache size versus full multi-head?
-3. Why is `freq_cis` in the checkpoint at all — what would the engine need if it computed RoPE itself? (Answer when you reach it in `run.c`: just `head_size` and the position.)
+3. How does the RoPE loop compute an angle for a coordinate pair, and which of Q, K, and V does it rotate?
 4. Walk the residual stream: after layer 3 of 6, what does `x` contain — the embedding, or something else? Say it precisely.

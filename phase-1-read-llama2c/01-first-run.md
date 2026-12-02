@@ -1,80 +1,54 @@
-# 01 — First run
+# 01. Run and measure TinyStories
 
-Goal: get the engine producing text *today*, and measure it. Everything in Phase 2 will attach to numbers you produce here.
+Build and download the model with the [Phase 0 setup](../phase-0-foundations/04-environment-setup-windows.md). Then run Stories15M from your `llama2.c` checkout so it can find `tokenizer.bin`.
 
-## 1. Run it
+## Generate the first story
 
-From Phase 0's setup (WSL assumed; adjust paths if native):
+In WSL:
 
 ```bash
 cd ~/src/llama2.c
-./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -t 0.9 -p 0.9 -n 256
+./run ~/models/stories15M.bin -i "Once" -n 120 -t 0
 ```
 
-Flags (find each in `main` when you read doc 02):
+On native Windows, run this from the checkout after placing `stories15M.bin` beside `run.exe`:
 
-| Flag | Meaning |
+```powershell
+.\run.exe .\stories15M.bin -i "Once" -n 120 -t 0
+```
+
+Stories15M learns from short children's stories. Expect a short continuation, followed by `achieved tok/s` on stderr. Upstream `run.c` uses FP32 weights. Its separate `runq.c` path reads quantized checkpoints. [Upstream build and run instructions](https://github.com/karpathy/llama2.c#feel-the-magic) · [Upstream FP32 weight loader](https://github.com/karpathy/llama2.c/blob/master/run.c#L144-L169)
+
+| Argument | Meaning |
 | --- | --- |
-| `-m` | checkpoint path |
-| `-z` | tokenizer (vocab.bin) path |
-| `-t` | temperature (0 = greedy) |
-| `-p` | top-p (nucleus) probability mass |
-| `-n` | number of tokens to generate |
-| `-s` | RNG seed |
-| `-i` | interactive: type your own prompt |
+| First positional argument | Checkpoint file |
+| `-i` | Prompt text |
+| `-n` | Maximum forward steps, including prompt steps, capped at the model's context length |
+| `-t` | Temperature. Zero takes the highest logit |
+| `-p` | Top-p probability threshold |
+| `-s` | Positive random seed for repeatable sampling |
+| `-z` | Custom tokenizer file. The default is `tokenizer.bin` |
 
-Expected output: a small, semi-coherent children's story. It's a 15M model trained on TinyStories — it writes like a six-year-old, which is exactly the point: *the machine is dumb, the mechanism is complete.* A 7B model is this same loop with bigger matrices.
+## Measure a repeatable baseline
 
-Interactive mode:
+Run the same command three times. Record the median of `achieved tok/s` in [LOG.md](../LOG.md). Keep the prompt, step limit, compiler flags, and thread count fixed when comparing checkpoints. The reported throughput starts after the first iteration. With a multi-token prompt it includes the remaining prompt steps, so keep the prompt short for this comparison. [Upstream timing loop](https://github.com/karpathy/llama2.c/blob/master/run.c#L671-L719)
 
-```bash
-./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -i -t 0.8 -p 0.9
-> One day, a little girl named Lily found a magic
-```
+| Checkpoint | Approximate file size | Measured tokens/s | Bandwidth ÷ file size estimate |
+| --- | ---: | ---: | ---: |
+| Stories15M | 60 MB | | |
+| Stories42M | 170 MB | | |
+| Stories110M | 440 MB | | |
 
-## 2. Measure it (produce the numbers now)
+The last column uses file size as a rough proxy for weight traffic. Divide the measured rate by that estimate. Explain how cache traffic, the indexed embedding row, thread count, and compute might affect the ratio. To isolate prefill and decode timings later, instrument the loop where it switches from consuming prompt tokens to sampling.
 
-You measured nothing until you've done this section.
-
-```bash
-time ./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -t 0 -n 500 > /dev/null
-```
-
-Compute tokens/sec: `500 / real_seconds`. Then fill this table in LOG.md:
-
-| Model | Size on disk | tok/s (measured) | tok/s (theory: bandwidth ÷ bytes/token) | ratio |
-| --- | --- | --- | --- | --- |
-| stories15M (int8 in RAM ≈ 15 MB) | 60 MB | | | |
-| stories42M | 170 MB | | | |
-| stories110M | 440 MB | | | |
-
-Theory numbers to use: ~30–40 GB/s effective DRAM bandwidth on the 5800H; bytes per token ≈ quantized weight bytes (run.c quantizes the matmul weights to int8 at load; embeddings stay fp32 — reconcile that detail after reading doc 02 §3 and adjust your theory).
-
-Three questions your table must answer:
-
-1. Does tok/s scale like 1/size across the three models? (It should, roughly — that's the bandwidth law made visible.)
-2. What's your measured/theory ratio? Below 0.5 means there's overhead worth understanding (single-thread, cache misses, the fp32 embedding read).
-3. Double the prompt to 200 tokens with `-n 100`: why does prompt time barely register relative to generation? (Prefill vs decode — Phase 0 doc 03 §1.)
-
-## 3. Play with sampling before reading about it
-
-You'll read sampling theory in Phase 2 doc 03. First, build intuition with the machine:
+## Change the sampler
 
 ```bash
-./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -t 0    -n 120   # greedy: same story every time
-./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -t 0.5  -n 120 -s 1
-./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -t 1.0  -n 120 -s 1
-./run -m ~/models/stories15M.bin -z ~/models/vocab.bin -t 2.0  -n 120 -s 1
+./run ~/models/stories15M.bin -i "Once" -n 120 -t 0.5 -p 0.9 -s 1
+./run ~/models/stories15M.bin -i "Once" -n 120 -t 1.0 -p 0.9 -s 1
+./run ~/models/stories15M.bin -i "Once" -n 120 -t 2.0 -p 0.9 -s 1
 ```
 
-Watch what happens at t=2.0. That meltdowen is the distribution flattening — you're seeing temperature as a literal division of logits. Keep the outputs; you'll explain them precisely in Phase 2.
+Keep the three outputs. In the [sampling lesson](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0003-softmax-and-sampling.html), trace what temperature does to the logits before you explain changes in the stories.
 
-## 4. What you should be able to say now
-
-Before doc 02, you should already be able to say (from Phase 0):
-
-- What the 60 MB file contains, and in what order.
-- What the main loop must look like: encode → forward → sample → decode.
-- Why generation speed is a bandwidth number.
-
-If any of those are shaky, the guided tour will feel like drinking from a firehose. Re-read the Phase 0 doc; it's shorter than the tour will feel.
+Continue to the [guided source tour](02-guided-tour-of-run-c.md). Bring the command you ran, your throughput notes, and a sketch of which stages repeat for each position.

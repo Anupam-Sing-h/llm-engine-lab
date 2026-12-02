@@ -1,6 +1,6 @@
 # Phase 1 — Read llama2.c
 
-The core of "read first." One file, ~700 lines of C, a complete engine: checkpoint loading, tokenizer, quantized forward pass, sampling, generation. Read it until it's boring.
+Read `run.c`, a complete FP32 engine in one C file. Follow checkpoint loading, tokenization, the forward pass, sampling, and generation. The upstream `runq.c` is a separate implementation for quantized checkpoints.
 
 | Doc | What it is |
 | --- | --- |
@@ -19,5 +19,5 @@ The core of "read first." One file, ~700 lines of C, a complete engine: checkpoi
 
 - Draw `run.c`'s call graph from memory.
 - Trace one full forward pass naming every tensor and shape (use the Phase 0 doc 02 manifest).
-- Explain: quantize-at-load, KV cache size and layout, top-p sampling, greedy "fake BPE" tokenization.
+- Explain the checkpoint format, KV cache layout, top-p sampling, and how the tokenizer merges pieces.
 - All ten exercises done; `my_run.c` with the top-5 logits printout kept safe for Phase 3.

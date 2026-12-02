@@ -32,11 +32,11 @@ If you can implement dot product, stable softmax, RMSNorm, and a 2×2 rotation, 
 | --- | --- | --- |
 | float32 | 4 | Training default; what small checkpoints ship |
 | float16 | 2 | Half memory; range issues (overflow near 65k) |
-| bfloat16 | 2 | fp32's range, fp16's precision; hardware-friendly |
+| bfloat16 | 2 | FP32-like exponent range, fewer fraction bits than FP16 |
 | int8 | 1 | 256 levels; needs a per-group scale (Phase 2 doc 04) |
 | int4 | 0.5 | 16 levels; the workhorse of local inference (Q4_K_M etc.) |
 
-The engine's job at load time in one sentence: **convert the on-disk format into the format the CPU/GPU will chew on, or chew on it in place.** `run.c` converts float32 → int8 at load (you'll read the exact scheme: groups of 32, per-group scale). llama.cpp's GGUF stores tensors *already* quantized and dequantizes inside the matmul. Same idea, different placement — Phase 5 doc 02 covers both.
+Upstream `run.c` maps FP32 checkpoint weights and uses float multiplication. Its companion `runq.c` maps already-quantized int8 weights and their scales, then quantizes activations for grouped multiplication. GGUF can store several formats in one file, and llama.cpp selects kernels for their stored types. Phase 5 covers block formats in detail. [FP32 loader](https://github.com/karpathy/llama2.c/blob/master/run.c#L139-L167) · [Quantized loader](https://github.com/karpathy/llama2.c/blob/master/runq.c#L175-L200)
 
 ## 4. The roofline model (why all speed talk is bandwidth talk)
 

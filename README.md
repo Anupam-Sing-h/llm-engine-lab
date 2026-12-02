@@ -17,7 +17,7 @@ This folder is both a **syllabus** and a **classroom**:
 
 - The `phase-*` folders are the syllabus — the written curriculum with exit criteria in [ROADMAP.md](ROADMAP.md).
 - `lessons/` is the classroom — short, visual, interactive HTML lessons (quizzes, simulators, calculators), one win each, guided by [MISSION.md](MISSION.md) and the teach skill's state: [GLOSSARY.md](GLOSSARY.md) (terms you've *demonstrated*), `learning-records/` (what's been learned, used to pick what's next), [RESOURCES.md](RESOURCES.md) (verified sources), [NOTES.md](NOTES.md) (how you like to be taught).
-- Start teaching sessions at [Lesson 0001](lessons/0001-what-actually-happens-when-you-run-a-model.html), or wherever the latest lesson points.
+- Start with [Phase 0 · Foundations](phase-0-foundations/README.md). Use [Lesson 0001](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0001-what-actually-happens-when-you-run-a-model.html) to trace the generation loop and [Follow one attention head](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html) to work through the attention math before studying the KV cache.
 - [LOG.md](LOG.md) remains your own reflection log — separate from `learning-records/`, which the agent maintains.
 
 ## Your hardware (the constraints that teach you)

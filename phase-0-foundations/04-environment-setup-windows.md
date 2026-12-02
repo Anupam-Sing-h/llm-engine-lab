@@ -45,25 +45,23 @@ You can't run it yet (needs weights — Phase 1 doc 01 downloads them), but a su
 ```powershell
 git clone https://github.com/karpathy/llama2.c
 cd llama2.c
-cl /O2 run.c
+.\build_msvc.bat
 ```
 
-`run.c` is plain C (stdio, stdlib, math) and builds without POSIX shims. If MSVC complains about something, note it in LOG.md — a portability wrinkle is a real lesson, not a failure.
+The upstream build script compiles `run.c` together with `win.c`, its Windows compatibility layer. It produces `run.exe`. [Upstream Windows build script](https://github.com/karpathy/llama2.c/blob/master/build_msvc.bat)
 
 ## One-time model download
 
-Weights come from Hugging Face: `karpathy/tinyllamas`. Browse to the repo files page and download two files (curl from WSL shown; any browser also fine — just move them into the WSL home):
+Download the Stories15M weight file. The matching `tokenizer.bin` comes with the `llama2.c` checkout. Run the engine from that checkout so it uses the tokenizer by default.
 
 ```bash
 mkdir -p ~/models && cd ~/models
 # stories15M.bin  (~60 MB, fp32) — the reading/build model
 curl -L -O https://huggingface.co/karpathy/tinyllamas/resolve/main/stories15M.bin
-# vocab.bin — the tokenizer file (also named tok*.bin in some listings; take the vocab one)
-curl -L -O https://huggingface.co/karpathy/tinyllamas/resolve/main/vocab.bin
 ls -la
 ```
 
-If a filename differs in the repo listing (check the Files tab), download the stories15M and the vocab/tokenizer file you see there — the sizes above are the sanity check.
+On native Windows, download `stories15M.bin` and place it beside `run.exe` and `tokenizer.bin`. [Upstream Stories15M instructions](https://github.com/karpathy/llama2.c#feel-the-magic)
 
 Also grab the two bigger siblings now (optional but free): `stories42M.bin` (~170 MB) and `stories110M.bin` (~440 MB). They use the *same* vocab file and let you feel the bandwidth formula change with model size in Phase 1.
 
