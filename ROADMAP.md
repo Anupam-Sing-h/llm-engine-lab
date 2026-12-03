@@ -8,7 +8,7 @@ Use this page for learning order. Use the [course authoring guide and Sol prompt
 
 - **First session.** Open [Lesson 0001](lessons/0001-what-actually-happens-when-you-run-a-model.html), then follow the [first-run instructions](phase-1-read-llama2c/01-first-run.md). Save the prompt, output, and command. Return to the shapes and attention math with that run in mind.
 - **Already through Lesson 0004?** Try the four-position [KV-cache lab](labs/0004-kv-cache/README.md) from memory. Then take unit 2.4, the proposed Lesson 0005 on prompt processing and generation. Revisit earlier units when their practical checks are unfamiliar.
-- **Building the course with Sol?** Resume assignment A at unit 0.2 in the [handoff](SOL-HANDOFF.md#assignment-ledger). The [FP32 verification record](phase-3-build-numpy/tests/RESULTS.md) gives the pinned baseline for the first run and later engine checks.
+- **Building the course with Sol?** Resume assignment A at unit 0.3 in the [handoff](SOL-HANDOFF.md#assignment-ledger). The [FP32 verification record](phase-3-build-numpy/tests/RESULTS.md) gives the pinned baseline for the first run and later engine checks.
 
 ## Phase order and time budget
 
@@ -53,7 +53,7 @@ Use the [foundations chapters](phase-0-foundations/README.md) and the [one-head 
 | Unit | Question | Exercise and evidence |
 | --- | --- | --- |
 | 0.1 | Which program reads the weights? | Draw the path through the app or CLI, runtime, backend, checkpoint, and tokenizer. Build the FP32 C runner and generate a short greedy continuation on CPU. Record the toolchain and model identity. |
-| 0.2 | What does a tensor shape tell me? | Index one embedding row, multiply a small matrix by a vector, and translate element counts into bytes. Explain shape, dtype, row order, and stride using the same numbers. |
+| 0.2 | What does a tensor shape tell me? | [Index one embedding row in Python and C](phase-0-foundations/03-math-toolkit.md#row-major-indexing), multiply the same matrix by a vector, and translate element counts into bytes. Explain shape, dtype, row order, and stride using the same numbers. |
 | 0.3 | How does one token use earlier tokens? | Draw embeddings, normalization, queries, keys, values, causal masking, softmax, residuals, the feed-forward network, and logits. Calculate one head on a tiny prefix and predict which future position must be masked. |
 
 **Exit exercise.** Trace one generated token from its input ID to its next-token scores. Given a second small config, calculate its embedding bytes and head dimensions. State how weight tying changes the parameter count.

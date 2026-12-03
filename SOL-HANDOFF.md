@@ -30,7 +30,7 @@ This is the starting snapshot on 3 December 2026. The phase folders and publishe
 | Assignment | Depends on | Units | Status and next action |
 | --- | --- | --- | --- |
 | R · Repair reference | Existing Phase 1 first run | Author prerequisite | Verified on 3 December 2026. The Phase 1 C CLI and Phase 3 reference checks passed on WSL CPU, including header, fixed-ID logits, tokenizer IDs, and greedy generation. [Verification record](phase-3-build-numpy/tests/RESULTS.md). |
-| A · First run and reading C | R | 0.1–0.3, 1.1–1.3 | In progress. Unit 0.1 verified on Windows with WSL CPU. The Mac CPU instructions are ready for a run on Apple silicon. [First-run record](phase-1-read-llama2c/FIRST-RUN-RESULTS.md). Resume at unit 0.2 with the same small matrix in Python and C. |
+| A · First run and reading C | R | 0.1–0.3, 1.1–1.3 | In progress. Units 0.1 and 0.2 verified on Windows with WSL CPU. The unit 0.1 Mac CPU check is pending on Apple silicon. [First-run record](phase-1-read-llama2c/FIRST-RUN-RESULTS.md) and [row-major run record](labs/row-major/RESULTS.md). Resume at unit 0.3 with the [one-head walkthrough](lessons/foundations-one-attention-head.html), then predict which future position a causal mask must block. |
 | B · Core labs and Lesson 0005 | A | 2.1–2.5 | Planned. Audit 0002–0004, then build the timing lab. |
 | C · NumPy build path | B | 3.1–3.4 | Planned. Turn the repaired reference into a learner-verifiable M0–M7 sequence. |
 | D · C port and profiling | C | 4.1–4.3 | Planned. Provide the project and an independently checked benchmark procedure. |

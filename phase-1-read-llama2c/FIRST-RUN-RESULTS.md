@@ -19,4 +19,4 @@ With Chromium at 375 and 1100 pixels, the course home opened Lesson 0001. Its lo
 
 The macOS CPU instructions are documented in the [CPU setup](../phase-0-foundations/04-environment-setup-windows.md#macos-with-apple-clang). To verify them on Apple silicon, build and run the same commands in Terminal. Record the macOS and Clang versions, both artifact digests, the continuation, and `achieved tok/s`.
 
-Resume at roadmap unit 0.2. Use one small matrix in Python and C to predict a row-major offset and check it against the values each program prints.
+Continue from this run with [unit 0.2](../phase-0-foundations/03-math-toolkit.md#row-major-indexing). Use one small matrix in Python and C to predict a row-major offset and check it against the values each program prints.
