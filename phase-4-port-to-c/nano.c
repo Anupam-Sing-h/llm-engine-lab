@@ -7,14 +7,20 @@
 #endif
 #endif
 
+#include <errno.h>
 #include <float.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 enum { HEADER_BYTES = 28, FP32_BYTES = 4 };
 
@@ -45,6 +51,14 @@ typedef struct {
     const char *name;
     size_t shape[3];
 } TensorSpec;
+
+typedef struct {
+    float *storage;
+    float *x, *normalized, *projected, *query, *scores;
+    float *gate, *up, *rotation, *logits;
+    float *keys, *values;
+    size_t position;
+} RunState;
 
 static uint32_t little_endian_u32(const unsigned char *bytes)
 {
@@ -200,6 +214,207 @@ static const char *read_checkpoint(FILE *file, Checkpoint *checkpoint)
     return NULL;
 }
 
+static int allocate_run_state(RunState *state, const Config *config)
+{
+    size_t dim = (size_t)config->dim;
+    size_t head_size = dim / (size_t)config->n_heads;
+    size_t kv_dim = head_size * (size_t)config->n_kv_heads;
+    size_t seq = (size_t)config->seq_len;
+    size_t layers = (size_t)config->n_layers;
+    const size_t max_floats = SIZE_MAX / sizeof(float);
+    if (seq > max_floats / kv_dim || layers > max_floats / (seq * kv_dim)) {
+        return 0;
+    }
+    size_t cache_count = layers * seq * kv_dim;
+    const struct {
+        float **destination;
+        size_t count;
+    } buffers[] = {
+        {&state->x, dim}, {&state->normalized, dim}, {&state->projected, dim},
+        {&state->query, dim}, {&state->scores, seq},
+        {&state->gate, (size_t)config->hidden_dim}, {&state->up, (size_t)config->hidden_dim},
+        {&state->rotation, head_size}, {&state->logits, (size_t)config->vocab_size},
+        {&state->keys, cache_count}, {&state->values, cache_count},
+    };
+    const size_t buffer_count = sizeof(buffers) / sizeof(buffers[0]);
+    size_t total = 0;
+    for (size_t i = 0; i < buffer_count; ++i) {
+        if (buffers[i].count > max_floats - total) {
+            return 0;
+        }
+        total += buffers[i].count;
+    }
+    state->storage = malloc(total * sizeof(float));
+    if (state->storage == NULL) {
+        return 0;
+    }
+    float *cursor = state->storage;
+    for (size_t i = 0; i < buffer_count; ++i) {
+        *buffers[i].destination = cursor;
+        cursor += buffers[i].count;
+    }
+    return 1;
+}
+
+static float dot_product(const float *a, const float *b, size_t count)
+{
+    float sum = 0.0f;
+    for (size_t i = 0; i < count; ++i) {
+        sum += a[i] * b[i];
+    }
+    return sum;
+}
+
+static void matvec(float *out, const float *weights, const float *in, size_t rows, size_t cols)
+{
+    for (size_t row = 0; row < rows; ++row) {
+        out[row] = dot_product(weights + row * cols, in, cols);
+    }
+}
+
+static void rmsnorm(float *out, const float *in, const float *weights, size_t count)
+{
+    float inv_rms = 1.0f / sqrtf(dot_product(in, in, count) / (float)count + 1.0e-5f);
+    for (size_t i = 0; i < count; ++i) {
+        out[i] = weights[i] * (in[i] * inv_rms);
+    }
+}
+
+static void softmax(float *values, size_t count)
+{
+    float max = values[0];
+    for (size_t i = 1; i < count; ++i) {
+        if (values[i] > max) {
+            max = values[i];
+        }
+    }
+    float sum = 0.0f;
+    for (size_t i = 0; i < count; ++i) {
+        values[i] = expf(values[i] - max);
+        sum += values[i];
+    }
+    for (size_t i = 0; i < count; ++i) {
+        values[i] /= sum;
+    }
+}
+
+static float silu(float x)
+{
+    float exp_neg_abs = expf(-fabsf(x));
+    float numerator = x < 0.0f ? exp_neg_abs : 1.0f;
+    return x * (numerator / (1.0f + exp_neg_abs));
+}
+
+static void rope_rotation(float *rotation, size_t head_size, size_t pos)
+{
+    for (size_t i = 0; i < head_size; i += 2) {
+        float freq = 1.0f / powf(10000.0f, (float)i / (float)head_size);
+        float angle = (float)pos * freq;
+        rotation[i] = cosf(angle);
+        rotation[i + 1] = sinf(angle);
+    }
+}
+
+static void rotate_heads(float *vectors, size_t width, size_t head_size, const float *rotation)
+{
+    for (size_t head = 0; head < width; head += head_size) {
+        for (size_t i = 0; i < head_size; i += 2) {
+            float a = vectors[head + i];
+            float b = vectors[head + i + 1];
+            float re = rotation[i];
+            float im = rotation[i + 1];
+            vectors[head + i] = a * re - b * im;
+            vectors[head + i + 1] = a * im + b * re;
+        }
+    }
+}
+
+static void attention(RunState *state, const float *keys, const float *values,
+                      size_t heads, size_t kv_heads, size_t head_size)
+{
+    size_t kv_dim = kv_heads * head_size;
+    size_t heads_per_kv = heads / kv_heads;
+    size_t prefix = state->position + 1;
+    float scale = sqrtf((float)head_size);
+
+    for (size_t head = 0; head < heads; ++head) {
+        size_t kv_start = (head / heads_per_kv) * head_size;
+        const float *query = state->query + head * head_size;
+        for (size_t t = 0; t < prefix; ++t) {
+            const float *key = keys + t * kv_dim + kv_start;
+            state->scores[t] = dot_product(key, query, head_size) / scale;
+        }
+        softmax(state->scores, prefix);
+
+        float *out = state->normalized + head * head_size;
+        memset(out, 0, head_size * sizeof(*out));
+        for (size_t t = 0; t < prefix; ++t) {
+            const float *value = values + t * kv_dim + kv_start;
+            for (size_t i = 0; i < head_size; ++i) {
+                out[i] += state->scores[t] * value[i];
+            }
+        }
+    }
+}
+
+static const float *forward(const Checkpoint *checkpoint, RunState *state, uint32_t token)
+{
+    const Config *config = &checkpoint->config;
+    if (state->position >= (size_t)config->seq_len || token >= config->vocab_size) {
+        return NULL;
+    }
+
+    const Tensor *w = checkpoint->weights;
+    size_t dim = (size_t)config->dim;
+    size_t hidden = (size_t)config->hidden_dim;
+    size_t seq = (size_t)config->seq_len;
+    size_t heads = (size_t)config->n_heads;
+    size_t kv_heads = (size_t)config->n_kv_heads;
+    size_t head_size = dim / heads;
+    size_t kv_dim = kv_heads * head_size;
+    size_t pos = state->position;
+    float *x = state->x;
+    float *normalized = state->normalized;
+    memcpy(x, w[EMB].values + (size_t)token * dim, dim * sizeof(*x));
+    rope_rotation(state->rotation, head_size, pos);
+
+    for (size_t layer = 0; layer < (size_t)config->n_layers; ++layer) {
+        float *keys = state->keys + layer * seq * kv_dim;
+        float *values = state->values + layer * seq * kv_dim;
+        float *key = keys + pos * kv_dim;
+        float *value = values + pos * kv_dim;
+
+        rmsnorm(normalized, x, w[RMS_ATT].values + layer * dim, dim);
+        matvec(state->query, w[WQ].values + layer * dim * dim, normalized, dim, dim);
+        matvec(key, w[WK].values + layer * kv_dim * dim, normalized, kv_dim, dim);
+        matvec(value, w[WV].values + layer * kv_dim * dim, normalized, kv_dim, dim);
+        rotate_heads(state->query, dim, head_size, state->rotation);
+        rotate_heads(key, kv_dim, head_size, state->rotation);
+
+        attention(state, keys, values, heads, kv_heads, head_size);
+        matvec(state->projected, w[WO].values + layer * dim * dim, normalized, dim, dim);
+        for (size_t i = 0; i < dim; ++i) {
+            x[i] += state->projected[i];
+        }
+
+        rmsnorm(normalized, x, w[RMS_FFN].values + layer * dim, dim);
+        matvec(state->gate, w[W1].values + layer * hidden * dim, normalized, hidden, dim);
+        matvec(state->up, w[W3].values + layer * hidden * dim, normalized, hidden, dim);
+        for (size_t i = 0; i < hidden; ++i) {
+            state->gate[i] = silu(state->gate[i]) * state->up[i];
+        }
+        matvec(state->projected, w[W2].values + layer * dim * hidden, state->gate, dim, hidden);
+        for (size_t i = 0; i < dim; ++i) {
+            x[i] += state->projected[i];
+        }
+    }
+
+    rmsnorm(normalized, x, w[RMS_FINAL].values, dim);
+    matvec(state->logits, w[WCLS].values, normalized, (size_t)config->vocab_size, dim);
+    ++state->position;
+    return state->logits;
+}
+
 static void print_checkpoint(const Checkpoint *checkpoint)
 {
     const Config *config = &checkpoint->config;
@@ -220,10 +435,106 @@ static void print_checkpoint(const Checkpoint *checkpoint)
     }
 }
 
+static int parse_token(const char *text, uint32_t vocab_size, uint32_t *token)
+{
+    if (*text == '\0') {
+        return 0;
+    }
+    uint64_t value = 0;
+    for (; *text != '\0'; ++text) {
+        if (*text < '0' || *text > '9') {
+            return 0;
+        }
+        value = 10 * value + (uint32_t)(*text - '0');
+        if (value >= vocab_size) {
+            return 0;
+        }
+    }
+    *token = (uint32_t)value;
+    return 1;
+}
+
+static FILE *open_replay_output(const char *path)
+{
+#ifdef _WIN32
+    int fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+    if (fd < 0) {
+        return NULL;
+    }
+    FILE *output = _fdopen(fd, "wb");
+    if (output == NULL) {
+        int error = errno;
+        _close(fd);
+        errno = error;
+    }
+    return output;
+#else
+    return fopen(path, "wbx");
+#endif
+}
+
+static int replay(const Checkpoint *checkpoint, const char *path, size_t count, char **args)
+{
+    const Config *config = &checkpoint->config;
+    if (count > (size_t)config->seq_len) {
+        fprintf(stderr, "position %" PRId32 " is outside the model context\n", config->seq_len);
+        return EXIT_FAILURE;
+    }
+    uint32_t *tokens = count <= SIZE_MAX / sizeof(*tokens) ? malloc(count * sizeof(*tokens)) : NULL;
+    if (tokens == NULL) {
+        fprintf(stderr, "could not allocate replay tokens\n");
+        return EXIT_FAILURE;
+    }
+    for (size_t pos = 0; pos < count; ++pos) {
+        if (!parse_token(args[pos], config->vocab_size, &tokens[pos])) {
+            fprintf(stderr, "invalid token ID at position %" PRIuMAX ": %s\n",
+                    (uintmax_t)pos, args[pos]);
+            free(tokens);
+            return EXIT_FAILURE;
+        }
+    }
+
+    RunState state = {0};
+    if (!allocate_run_state(&state, config)) {
+        fprintf(stderr, "could not allocate forward state\n");
+        free(tokens);
+        return EXIT_FAILURE;
+    }
+    FILE *output = open_replay_output(path);
+    int ok = output != NULL;
+    if (!ok) {
+        perror(path);
+    } else {
+        size_t vocab_size = (size_t)config->vocab_size;
+        for (size_t pos = 0; pos < count; ++pos) {
+            const float *logits = forward(checkpoint, &state, tokens[pos]);
+            if (logits == NULL) {
+                fprintf(stderr, "could not run forward at position %" PRIuMAX "\n", (uintmax_t)pos);
+                ok = 0;
+                break;
+            }
+            if (fwrite(logits, sizeof(*logits), vocab_size, output) != vocab_size) {
+                perror(path);
+                ok = 0;
+                break;
+            }
+        }
+        if (fclose(output) != 0 && ok) {
+            perror(path);
+            ok = 0;
+        }
+    }
+    free(state.storage);
+    free(tokens);
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s CHECKPOINT\n", argv[0]);
+    int inspect = argc == 2;
+    if (!inspect && (argc < 5 || strcmp(argv[2], "replay") != 0)) {
+        fprintf(stderr, "usage: %s CHECKPOINT\n"
+                        "       %s CHECKPOINT replay OUT ID [ID ...]\n", argv[0], argv[0]);
         return EXIT_FAILURE;
     }
     FILE *file = fopen(argv[1], "rb");
@@ -235,11 +546,15 @@ int main(int argc, char **argv)
     Checkpoint checkpoint = {0};
     const char *error = read_checkpoint(file, &checkpoint);
     fclose(file);
-    if (error == NULL) {
+    int result = EXIT_SUCCESS;
+    if (error != NULL) {
+        fprintf(stderr, "%s: %s\n", argv[1], error);
+        result = EXIT_FAILURE;
+    } else if (inspect) {
         print_checkpoint(&checkpoint);
     } else {
-        fprintf(stderr, "%s: %s\n", argv[1], error);
+        result = replay(&checkpoint, argv[3], (size_t)(argc - 4), argv + 4);
     }
     free(checkpoint.payload);
-    return error == NULL ? EXIT_SUCCESS : EXIT_FAILURE;
+    return result;
 }
