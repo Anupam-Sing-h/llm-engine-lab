@@ -22,7 +22,7 @@ y[i] = Σ_j W[i][j] × x[j]
 - **Stable softmax.** Never exponentiate raw logits: `softmax(x) = exp(x - max(x)) / Σ exp(x - max(x))`. Subtracting the max prevents overflow; the result is identical mathematically. `run.c` does this; so does every engine. Find it when you read.
 - **RMSNorm.** `x / sqrt(mean(x²) + 1e-5) * g`. One reduction, one broadcast multiply. (Phase 0 doc 02 §4.)
 - **RoPE rotation.** 2-D rotations of (even, odd) pairs: `(x0·cos − x1·sin, x0·sin + x1·cos)`. Nothing more.
-- **GELU/SiLU.** Elementwise nonlinearities. Cheap. Only needed once per hidden element.
+- **SiLU.** Stories15M uses this elementwise gate. Multiply each gate projection value by its sigmoid.
 
 If you can implement dot product, stable softmax, RMSNorm, and a 2×2 rotation, you can implement the entire forward pass. That's Phase 3's actual syllabus.
 

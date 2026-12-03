@@ -1,6 +1,6 @@
 # Phase 4 — Port to C
 
-Same engine, new language. Goals: prove your understanding transfers to the metal, get a benchmark table you produced yourself, and implement run.c's int8 trick *from your own hand* rather than by reading.
+Same engine, new language. Goals: prove your understanding transfers to the metal, get a benchmark table you produced yourself, and implement grouped int8 multiplication after verifying your FP32 port.
 
 ## The plan
 
@@ -9,10 +9,10 @@ Same engine, new language. Goals: prove your understanding transfers to the meta
 Port in this order; each step compiles and runs before the next:
 
 1. **M1 — Loader.** `fopen`/`fread` the header, a `weights` struct with pointers into one `malloc`'d block (or per-tensor mallocs — simpler, match run.c). Config printed and checked against Phase 3 Check A.
-2. **M2 — Elementwise helpers.** `rmsnorm`, `softmax`, `gelu` — pure float loops. Any C textbook refresh needed, do it now, not later.
+2. **M2 — Elementwise helpers.** `rmsnorm`, `softmax`, `silu` — pure float loops. Any C textbook refresh needed, do it now, not later.
 3. **M3 — Forward.** Port layer by layer. Keep the *exact* buffer structure of your Python engine (`x`, `xb`, `q`, caches, ...). Indexing by hand (`wq[l]` at stride `dim*dim`) is the whole difficulty; be systematic: `W[l][i][j]` = `wq + l*dim*dim + i*dim + j`.
 4. **M4 — Generate loop, greedy first.** Same prompt as Phase 3's Check C.
-5. **M5 — Tokenizer + sampler.** Greedy longest-match; then temperature/top-p.
+5. **M5 — Tokenizer + sampler.** Scored adjacent merges with byte fallback, followed by temperature and top-p sampling.
 6. **M6 — CLI.** Mirror your Python flags so both engines take identical commands.
 
 ## Build
@@ -25,7 +25,7 @@ Native MSVC: `cl /O2 nano.c`. Same C either way — that's part of the exercise.
 
 ## Acceptance
 
-1. **Greedy cross-check vs your NumPy engine** (Phase 3 tests protocol, roles swapped): expect *near-bit-exact* agreement now — both fp32, same summation order if your port is faithful. If you match only to ~1e-5 with early-but-not-immediate divergence, explain why (float summation order differences — you're allowed either outcome, but you must diagnose which you got and why).
+1. **Check FP32 parity.** Replay the fixed IDs through your C port and compare all logits with your NumPy engine and pinned upstream C. Compare the greedy ID streams on the same prompts. For an argmax difference, record the first changed token, the leading logit gap, and the first differing stage. [Phase 3 protocol](../phase-3-build-numpy/tests/README.md)
 2. **The benchmark table** (fill with measurements, explain each row in one sentence):
 
 ```
@@ -34,10 +34,11 @@ Native MSVC: `cl /O2 nano.c`. Same C either way — that's part of the exercise.
 | Python/NumPy (Phase 3)        | fp32  |             |             |
 | nano.c                        | fp32  |             |             |
 | nano.c                        | int8  |             |             |
-| run.c (llama2.c)              | int8  |             |             |
+| run.c (llama2.c)              | fp32  |             |             |
+| runq.c (matching export)      | int8  |             |             |
 ```
 
-3. **int8 yourself.** Reimplement group quantization (GS=32, per-group scale, integer accumulator — Phase 1 doc 02 §3) *from your understanding of why*, not by copying: your Phase 2 doc 04 notes should suffice. Verify: outputs remain coherent (spot-check 3 prompts), speed changes by the factor you predicted in Phase 2 doc 04 Drill 1.
+3. **int8 yourself.** Reimplement group quantization (GS=32, per-group scale, integer accumulator. See Phase 1 doc 02) *from your understanding of why*, not by copying: your Phase 2 doc 04 notes should suffice. Verify: outputs remain coherent (spot-check 3 prompts), speed changes by the factor you predicted in Phase 2 doc 04 Drill 1.
 
 ## What the numbers will teach you
 

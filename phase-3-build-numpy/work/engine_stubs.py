@@ -17,16 +17,13 @@ import time
 import numpy as np
 
 RMS_EPS = 1e-5
-CHECKPOINT_MAGIC = 20240326
 BOS, EOS = 1, 2
 
 
 # ===== M1: elementwise helpers ================================================
 
-def gelu(x):
-    """Tanh-approximation GELU. (Which nonlinearity do tinyllamas use: this or
-    SiLU? Get this wrong and M4 passes with degraded similarity that you'll
-    chase for an hour.)"""
+def silu(x):
+    """SiLU gate for Stories15M."""
     raise NotImplementedError
 
 
@@ -43,36 +40,39 @@ def softmax(x):
 # ===== M0: checkpoint loader ==================================================
 
 def load_checkpoint(path):
-    """Read header (magic + 7 int32 config), then every tensor in file order:
+    """Read seven little-endian int32s, then the FP32 tensors in file order:
     emb, rms_att, wq, wk, wv, wo, rms_ffn, w1, w2, w3, rms_final, rope_re,
     rope_im, and wcls only if not weight-tied.
 
     All matmul weights stored (out, in) so that y = W @ x.
-    Return (C, w) where C is a dict of the 7 config values.
-    Acceptance (M0): byte-count check — floats read + 36 header bytes == size.
+    The sign of the vocab count gives tying. Return its magnitude in C.
+    Return (C, w) with seven config values and weights. Count 28 header bytes.
     """
     raise NotImplementedError
 
 
 # ===== M5: tokenizer ==========================================================
 
-def load_vocab(path):
-    """vocab.bin: 256-byte header, then per token {float32 score, uint32 len,
-    len bytes}. Return (vocab, btoi) where vocab is a list of BYTES per id and
-    btoi maps bytes -> id. Work in bytes, not str — this is deliberate."""
+def load_vocab(path, vocab_size):
+    """Read tokenizer.bin's 4-byte max piece length and vocab_size records.
+    Each record has a float32 score, int32 length, and raw piece bytes.
+    Return (vocab, btoi, scores) with pieces and scores indexed by ID and
+    btoi mapping piece bytes to IDs.
+    """
     raise NotImplementedError
 
 
-def encode(text, btoi, max_token_len=27):
-    """Greedy longest-match. Prepend BOS. Unknown byte -> skip it (never loop
-    forever). Bound candidate length by the vocab's longest entry."""
+def encode(text, vocab, btoi, scores):
+    """Prepend BOS and the dummy space for nonempty text. Use UTF-8 code
+    points, byte fallback, and highest-score adjacent merges. Break ties left.
+    """
     raise NotImplementedError
 
 
 def make_decoder(vocab):
-    """Return decode(token) -> str. Handle BOS/EOS. Multi-byte UTF-8 fragments
-    must be held in a pending buffer until the bytes form a complete sequence —
-    the run.c trick. Test with 'héllo'."""
+    """Return decode(previous, token) -> str. Strip one dummy space after BOS
+    and assemble UTF-8 from byte-fallback pieces. Test with 'héllo 🧪'.
+    """
     raise NotImplementedError
 
 
@@ -88,7 +88,7 @@ class Engine:
         self.pos = 0
 
     def rope(self, x, n_heads):
-        """Rotate (even, odd) pairs per head using rope_re/rope_im at self.pos."""
+        """Rotate (even, odd) pairs per head using the frequencies in run.c."""
         raise NotImplementedError
 
     def forward(self, token):
@@ -105,8 +105,8 @@ class Engine:
 
 def sample(logits, temperature, topp, rng):
     """Greedy if temperature <= 0. Otherwise: divide logits by temperature,
-    softmax, top-p with the crossing entry INCLUDED (see STEPS.md M6 and
-    phase-2 doc 03 for why the crossing entry matters)."""
+    apply softmax, and sample. For 0 < topp < 1, keep the crossing entry.
+    """
     raise NotImplementedError
 
 
@@ -114,61 +114,65 @@ def sample(logits, temperature, topp, rng):
 
 def run(args):
     C, w = load_checkpoint(args.model)
-    vocab, btoi = load_vocab(args.vocab)
+    vocab, btoi, scores = load_vocab(args.vocab, C['vocab_size'])
     rng = np.random.default_rng(args.seed)
     engine = Engine(C, w)
     decode = make_decoder(vocab)
 
-    tokens = encode(args.prompt, btoi)
+    tokens = encode(args.prompt, vocab, btoi, scores)
     n_forced = len(tokens) - 1
-    total = n_forced + args.steps
+    total = C['seq_len'] if args.steps == 0 else min(args.steps, C['seq_len'])
 
-    t0, n_printed = time.perf_counter(), 0
+    t0, steps_done = time.perf_counter(), 0
     token = tokens[0]
-    for i in range(total):
+    for pos in range(total):
+        engine.pos = pos
         logits = engine.forward(token)
-        if engine.pos + 1 >= C['seq_len']:
-            break
-        engine.pos += 1
+        steps_done += 1
 
-        if args.probe and i == n_forced - 1:
+        if args.probe and pos == n_forced:
             top = np.argsort(logits)[::-1][:5]
             print('\ntop5 logits after prompt:', file=sys.stderr)
             for t in top:
                 label = vocab[t].decode('utf-8', errors='replace')
                 print(f"  id={t} {label!r:14} logit={logits[t]:.3f}", file=sys.stderr)
 
-        if i < n_forced:
-            nxt = tokens[1 + i]
+        if pos < n_forced:
+            nxt = tokens[pos + 1]
         else:
             nxt = sample(logits, args.temperature, args.topp, rng)
 
-        token = nxt
-        if nxt == EOS:
+        if nxt == BOS:
             break
-        piece = decode(nxt)
+        piece = decode(token, nxt)
+        token = nxt
         if piece:
             print(piece, end='', flush=True)
-            n_printed += 1
 
     dt = time.perf_counter() - t0
     print()
-    if n_printed:
-        print(f"[{n_printed} tok in {dt:.2f}s = {n_printed / dt:.1f} tok/s]",
+    if steps_done:
+        print(f"[{steps_done} forward steps in {dt:.2f}s = {steps_done / dt:.1f} steps/s]",
               file=sys.stderr)
 
 
 def main():
     p = argparse.ArgumentParser(description='nano_engine: your NumPy llama2.c')
     p.add_argument('-m', '--model', default='stories15M.bin')
-    p.add_argument('-z', '--vocab', default='vocab.bin')
+    p.add_argument('-z', '--vocab', '--tokenizer', default='tokenizer.bin')
     p.add_argument('-p', '--prompt', default='')
-    p.add_argument('-n', '--steps', type=int, default=256)
+    p.add_argument('-n', '--steps', type=int, default=256,
+                   help='total forward steps including prompt (0 uses full context)')
     p.add_argument('-t', '--temperature', type=float, default=1.0)
     p.add_argument('--topp', type=float, default=0.9)
     p.add_argument('-s', '--seed', type=int, default=42)
     p.add_argument('--probe', action='store_true')
-    run(p.parse_args())
+    args = p.parse_args()
+    if args.steps < 0 or args.seed < 0:
+        p.error('steps and seed must be nonnegative')
+    if not 0 <= args.topp <= 1:
+        p.error('top-p must be in [0, 1]')
+    run(args)
 
 
 if __name__ == '__main__':

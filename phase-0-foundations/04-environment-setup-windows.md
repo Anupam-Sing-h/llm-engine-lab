@@ -30,11 +30,12 @@ Get the lab files into WSL by cloning/copying this folder under the WSL home (`~
 mkdir -p ~/src && cd ~/src
 git clone https://github.com/karpathy/llama2.c
 cd llama2.c
-gcc -O2 -o run run.c -lm
+git checkout --detach 350e04fe35433e6d2941dce5a1f53308f87058eb
+gcc -O2 -ffp-contract=off -o run run.c -lm
 ls -la run        # ~100 KB binary — your first engine
 ```
 
-You can't run it yet (needs weights — Phase 1 doc 01 downloads them), but a successful compile means gcc, headers, and libm all work.
+Continue to the model download below. The pin fixes the FP32 source and the tokenizer used in the parity check.
 
 ## Option B — Native Windows (MSVC)
 
@@ -45,10 +46,11 @@ You can't run it yet (needs weights — Phase 1 doc 01 downloads them), but a su
 ```powershell
 git clone https://github.com/karpathy/llama2.c
 cd llama2.c
-.\build_msvc.bat
+git checkout --detach 350e04fe35433e6d2941dce5a1f53308f87058eb
+cl /O2 /fp:precise /Fe:run.exe run.c win.c
 ```
 
-The upstream build script compiles `run.c` together with `win.c`, its Windows compatibility layer. It produces `run.exe`. [Upstream Windows build script](https://github.com/karpathy/llama2.c/blob/master/build_msvc.bat)
+The Windows build compiles `run.c` with `win.c`, its Windows compatibility layer. The command above uses precise floating-point mode for the parity comparison. [Verification record](../phase-3-build-numpy/tests/RESULTS.md)
 
 ## One-time model download
 
@@ -57,11 +59,11 @@ Download the Stories15M weight file. The matching `tokenizer.bin` comes with the
 ```bash
 mkdir -p ~/models && cd ~/models
 # stories15M.bin  (~60 MB, fp32) — the reading/build model
-curl -L -O https://huggingface.co/karpathy/tinyllamas/resolve/main/stories15M.bin
+curl -fL -o stories15M.bin https://huggingface.co/karpathy/tinyllamas/resolve/0bd21da7698eaf29a0d7de3992de8a46ef624add/stories15M.bin
 ls -la
 ```
 
-On native Windows, download `stories15M.bin` and place it beside `run.exe` and `tokenizer.bin`. [Upstream Stories15M instructions](https://github.com/karpathy/llama2.c#feel-the-magic)
+On native Windows, download `stories15M.bin` to `$HOME/models`. Keep the matching `tokenizer.bin` in your upstream checkout. Check both file digests against the [verification record](../phase-3-build-numpy/tests/RESULTS.md).
 
 Also grab the two bigger siblings now (optional but free): `stories42M.bin` (~170 MB) and `stories110M.bin` (~440 MB). They use the *same* vocab file and let you feel the bandwidth formula change with model size in Phase 1.
 

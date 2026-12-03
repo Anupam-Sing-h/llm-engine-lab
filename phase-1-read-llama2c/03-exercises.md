@@ -1,6 +1,6 @@
 # 03 — Exercises
 
-Ten modifications, graded by difficulty. Work in a copy: `cp run.c my_run.c`. Keep the final file — Exercise 2's output is the Phase 3 cross-check tool.
+Ten modifications, graded by difficulty. Work in a copy: `cp run.c my_run.c`. Keep the final file for inspecting intermediate values during Phase 3.
 
 Rules: predict the effect *before* running, write the prediction in LOG.md, then run and explain any mismatch. A wrong prediction is the most valuable data you can generate.
 
@@ -14,7 +14,7 @@ Rules: predict the effect *before* running, write the prediction in LOG.md, then
 top5: id=15496 ' Once' 12.31 | id=300 ' once' 11.02 | ...
 ```
 
-Notes: printf the token *string* too (you have the tokenizer). This probe is exactly what your NumPy engine must match in Phase 3 — treat it as building lab equipment.
+Print after the forward call at position `num_prompt_tokens - 1`, before sampling. Include the input ID and position. Use the [Phase 3 full-logit check](../phase-3-build-numpy/tests/README.md) when you need to compare every score.
 
 **E3 — Top-k.** Add `-k <k>`: keep the k highest probabilities, renormalize, sample. Test `-k 1` (should equal greedy) and `-k 5 -t 1.5` vs plain `-t 1.5`.
 
@@ -37,7 +37,7 @@ Each of these breaks the model in a specific way. The point: *each sub-system's 
 
 **E7 — Layer ablation.** Zero layer 3's output projection (or simply skip layer 3 entirely). Prediction: catastrophic vs E6's localized damage? Run and see which predictions failed.
 
-**E8 — gelu → silu.** Swap the nonlinearity (`x * sigmoid(x)`). The model was *trained* with gelu, so prediction: slight degradation, not collapse. Run and grade. Lesson: weights and code are a matched pair; "just swapping an activation" in a real engine is a model-compatibility decision, not a style choice.
+**E8 · Change the activation.** Replace the SiLU gate with GELU in your copy. Predict how the logits change. Run the same input through both versions and inspect the first differing logit. Restore SiLU before the parity run.
 
 ## Level 3 — real features
 

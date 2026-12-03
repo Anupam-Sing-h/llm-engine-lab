@@ -12,9 +12,9 @@ Per **block of 32 weights**:
 
 - 34 bytes per 32 weights = 8.5 bits/weight (not the naive 8 — the scale has a cost; larger blocks amortize it better, at quality cost).
 - Symmetric: `q[i] = round(x[i] / scale)`, `scale = absmax / 127` stored as **fp16** (not fp32 — one of the format's economies).
-- Dequantize inside the matmul: `sum += x[i] * (float)q[i]`, then `dot = sum * scale` — versus run.c's *integer* accumulator with one final rescale. Q8_0 does the rescale per block, outside the inner loop; both schemes are correct, they trade float ops for int ops differently.
+- For this lab's FP32-input dot product, accumulate `x[i] * (float)q[i]` within each block, then multiply by the block scale and add to the output.
 
-Contrast with what you built in Phase 4 (run.c-style: mean-subtraction, integer accumulation). Both are "int8 per-32" — the differences (mean subtraction in/out, integer vs float accumulation, scale dtype) are each a real decision with a real history. You've now implemented two points in that design space; you can *read* a third (below) instead of being intimidated by it.
+The grouped int8 path in `runq.c` also quantizes the activations. It accumulates integer products within a group, then applies both scales before adding to the output. Its weight scales use FP32. [Pinned quantized runner](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/runq.c)
 
 ## 2. Build: Q8_0 in your engine
 

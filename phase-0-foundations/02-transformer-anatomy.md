@@ -57,15 +57,15 @@ The current query scores each visible key. Softmax gives one weight to each visi
 
 ```
 xb  = rmsnorm(x, rms_ffn_weight[l])       # (288)
-up  = W1[l] @ xb   → (768)   hidden
-gate = W3[l] @ xb  → (768)   hidden
-h   = silu(up) * gate      elementwise   # SwiGLU
+gate = W1[l] @ xb  → (768)   hidden
+up   = W3[l] @ xb  → (768)   hidden
+h   = silu(gate) * up      elementwise   # SwiGLU
 x   = x + W2[l] @ h          back to 288
 ```
 
 Per layer this is 3 × 288 × 768 ≈ 0.66M multiplies — twice the cost of attention. FFN is where most parameters (and most compute) live in modern models. The gate structure (multiplying two projections) is why there are *three* matrices, not two.
 
-For Stories15M in upstream `run.c`, SiLU multiplies each `up` value by its sigmoid before the elementwise product. Use that C code when checking the activation in an engine port. [Upstream feed-forward block](https://github.com/karpathy/llama2.c/blob/master/run.c#L306-L323)
+For Stories15M, SiLU multiplies each `gate` value by its sigmoid before the elementwise product. [Pinned feed-forward block](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L333-L351)
 
 ## 4. RMSNorm
 
@@ -89,7 +89,7 @@ With **weight tying**, `Wcls` reuses the same 32000×288 matrix as the input emb
 
 ## 6. The full tensor manifest (what's in the checkpoint file, in order)
 
-This is the exact order `run.c` reads them, with Stories15M shapes. This table *is* the file format.
+The FP32 blocks start after a 28-byte header of seven little-endian signed integers. Their order is `dim, hidden_dim, n_layers, n_heads, n_kv_heads, signed_vocab_size, seq_len`. The table uses Stories15M shapes. The pinned C runner skips the two stored RoPE blocks and calculates the frequencies from the head size. The classifier has a file block only when the vocabulary count is negative.
 
 | # | Tensor | Shape | Count | Purpose |
 | --- | --- | --- | --- | --- |
@@ -100,9 +100,9 @@ This is the exact order `run.c` reads them, with Stories15M shapes. This table *
 | 5 | Wv | 6 × (288×288) | 0.50M | values |
 | 6 | Wo | 6 × (288×288) | 0.50M | attention output |
 | 7 | rms_ffn_weight | 6 × 288 | 1.7K | pre-FFN norm gains |
-| 8 | W1 | 6 × (768×288) | 1.33M | FFN up |
+| 8 | W1 | 6 × (768×288) | 1.33M | FFN gate with SiLU |
 | 9 | W2 | 6 × (288×768) | 1.33M | FFN down |
-| 10 | W3 | 6 × (768×288) | 1.33M | FFN gate |
+| 10 | W3 | 6 × (768×288) | 1.33M | FFN up |
 | 11 | rms_final_weight | 288 | 288 | final norm gains |
 | 12 | freq_cis_real | 256 × 24 | 6K | precomputed RoPE cosines |
 | 13 | freq_cis_imag | 256 × 24 | 6K | precomputed RoPE sines |
