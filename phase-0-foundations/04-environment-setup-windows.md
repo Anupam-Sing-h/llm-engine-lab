@@ -1,85 +1,60 @@
-# 04 — Environment setup (Windows)
+# 04 · Set up the CPU runner
 
-Two viable setups. Pick **Option A (WSL2)** — the whole ecosystem (llama.c code, tutorials, build instructions) assumes a Unix shell, and Phase 4–5 tooling is smoother there. Option B (native MSVC) is the fallback if WSL is not allowed on your machine.
+Use Ubuntu under WSL2 on Windows or Terminal on macOS. For native Windows, use the MSVC instructions below. The Stories15M run works offline after you download the source and checkpoint.
 
-Everything in this lab runs offline after one-time downloads.
+## Windows with Ubuntu under WSL2
 
-## Option A — WSL2 (recommended)
+If you need Ubuntu, open PowerShell as administrator and run `wsl --install -d Ubuntu`. Restart if prompted and complete Ubuntu's user setup.
 
-From PowerShell (admin):
-
-```powershell
-wsl --install -d Ubuntu
-# reboot when prompted, create your Ubuntu user
-```
-
-Inside Ubuntu:
+Inside Ubuntu, install the build tools.
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential python3 python3-pip python3-numpy git curl
-gcc --version        # expect 11 or 12+
-python3 -c "import numpy; print(numpy.__version__)"
+sudo apt install -y build-essential git curl
 ```
 
-Get the lab files into WSL by cloning/copying this folder under the WSL home (`~/llm-engine-lab`) — or access it via `/mnt/c/Assigment/llm-engine-lab`. **Working on the `/mnt/c` path is slower** (Windows filesystem bridge); prefer copying into `~`.
+Continue to [build and download](#build-and-download-in-wsl-or-macos) in the Ubuntu shell.
 
-### Verify the toolchain (the Phase 1 entry ticket)
+## macOS with Apple Clang
+
+Open Terminal. If `xcode-select -p` reports that the developer tools are missing, run `xcode-select --install` and complete the installation dialog. [Apple Command Line Tools instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+
+Run `clang --version`. Then use the build below with `cc`, which invokes Apple Clang on macOS.
+
+## Build and download in WSL or macOS
+
+The commands place the upstream checkout in `~/src/llama2.c` and the model in `~/models`. If you already have the checkout at the pinned commit, build in that directory and reuse the verified checkpoint.
 
 ```bash
-mkdir -p ~/src && cd ~/src
-git clone https://github.com/karpathy/llama2.c
-cd llama2.c
-gcc -O2 -o run run.c -lm
-ls -la run        # ~100 KB binary — your first engine
+mkdir -p "$HOME/src" "$HOME/models"
+git clone https://github.com/karpathy/llama2.c "$HOME/src/llama2.c"
+cd "$HOME/src/llama2.c"
+git checkout --detach 350e04fe35433e6d2941dce5a1f53308f87058eb
+cc --version
+cc -O2 -ffp-contract=off -o run run.c -lm
+curl -fL -o "$HOME/models/stories15M.bin" https://huggingface.co/karpathy/tinyllamas/resolve/0bd21da7698eaf29a0d7de3992de8a46ef624add/stories15M.bin
 ```
 
-You can't run it yet (needs weights — Phase 1 doc 01 downloads them), but a successful compile means gcc, headers, and libm all work.
+The checkout includes the matching `tokenizer.bin`. Use `sha256sum` in WSL or `shasum -a 256` on macOS to check `"$HOME/models/stories15M.bin"` and `tokenizer.bin`. Compare both digests with the [FP32 verification record](../phase-3-build-numpy/tests/RESULTS.md). Then [run TinyStories](../phase-1-read-llama2c/01-first-run.md#generate-the-first-story).
 
-## Option B — Native Windows (MSVC)
+## Native Windows with MSVC
 
-1. Install **Visual Studio 2022 Community** with the "Desktop development with C++" workload.
-2. Install **Python 3.11+** from python.org, then `pip install numpy`.
-3. From a "Developer PowerShell for VS 2022":
+Install Visual Studio with the **Desktop development with C++** workload. Open its Developer PowerShell.
 
 ```powershell
-git clone https://github.com/karpathy/llama2.c
-cd llama2.c
-.\build_msvc.bat
+New-Item -ItemType Directory -Force -Path "$HOME/src","$HOME/models" | Out-Null
+git clone https://github.com/karpathy/llama2.c "$HOME/src/llama2.c"
+Set-Location "$HOME/src/llama2.c"
+git checkout --detach 350e04fe35433e6d2941dce5a1f53308f87058eb
+cl /O2 /fp:precise /Fe:run.exe run.c win.c
+curl.exe -fL -o "$HOME/models/stories15M.bin" https://huggingface.co/karpathy/tinyllamas/resolve/0bd21da7698eaf29a0d7de3992de8a46ef624add/stories15M.bin
+Get-FileHash "$HOME/models/stories15M.bin", "tokenizer.bin" -Algorithm SHA256
 ```
 
-The upstream build script compiles `run.c` together with `win.c`, its Windows compatibility layer. It produces `run.exe`. [Upstream Windows build script](https://github.com/karpathy/llama2.c/blob/master/build_msvc.bat)
+Compare the digests with the [FP32 verification record](../phase-3-build-numpy/tests/RESULTS.md). Then [run TinyStories](../phase-1-read-llama2c/01-first-run.md#generate-the-first-story).
 
-## One-time model download
+## Python for later labs
 
-Download the Stories15M weight file. The matching `tokenizer.bin` comes with the `llama2.c` checkout. Run the engine from that checkout so it uses the tokenizer by default.
+The next exercises use Python 3. Phase 3 also needs NumPy. In Ubuntu, install `python3` and `python3-numpy` with `apt`. On Windows or macOS, use a Python environment with NumPy installed. Check it with `python3 -c "import numpy; print(numpy.__version__)"`. In PowerShell, substitute `py -3` if you use the Windows Python launcher.
 
-```bash
-mkdir -p ~/models && cd ~/models
-# stories15M.bin  (~60 MB, fp32) — the reading/build model
-curl -L -O https://huggingface.co/karpathy/tinyllamas/resolve/main/stories15M.bin
-ls -la
-```
-
-On native Windows, download `stories15M.bin` and place it beside `run.exe` and `tokenizer.bin`. [Upstream Stories15M instructions](https://github.com/karpathy/llama2.c#feel-the-magic)
-
-Also grab the two bigger siblings now (optional but free): `stories42M.bin` (~170 MB) and `stories110M.bin` (~440 MB). They use the *same* vocab file and let you feel the bandwidth formula change with model size in Phase 1.
-
-## Editor
-
-VS Code with the **WSL extension** gives you a native-quality editor over the Ubuntu filesystem. Open the folder from WSL with `code .` after installing the extension. Any editor works — the lab is text files and a terminal.
-
-## GPU notes (only for Phase 5 — skip now)
-
-- **GTX 1650:** install the NVIDIA driver (you have it), and for Phase 5 install the **CUDA Toolkit** and use WSL's CUDA passthrough (WSL2 supports GPU compute on recent drivers) or native MSVC + CUDA. Don't set this up yet; do it when you reach `phase-5-real-features/03-gpu-offload.md`.
-- **Mac M2 path:** for the parallel track, `xcode-select --install`, `brew install python git`, `pip install numpy mlx-lm`. The M2 joins the lab in Phase 5/6 (Metal/MLX), where its unified memory makes it the better machine for the offload exercises.
-
-## Deliverable
-
-In LOG.md, record:
-
-- Which option you chose, and the exact versions of gcc/cl, python, numpy.
-- The compile command you used for `run.c`, and the SHA or size of the binary.
-- Sizes of the downloaded model files (sanity: stories15M.bin ≈ 60 MB).
-
-Do not proceed to Phase 1 until `run` compiles. That binary is the lab's patient; everything else is vivisection.
+Record your OS, compiler version, build command, and the model and tokenizer digests in [LOG.md](../LOG.md). Add the prompt, run command, and observed output from the first run.

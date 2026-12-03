@@ -84,7 +84,51 @@ Questions to answer from your measurements:
 3. What happens if you remove pre-tokenization and allow merges across spaces? (Predict first; then change the regex to `r"\S+"` or disable it.)
 4. Why can a token’s decoded text be invalid UTF-8 on its own, while the full token sequence still decodes correctly?
 
-## Stretch: inspect a real tokenizer
+## Compare with Stories15M
+
+Use the same text with both tokenizers, including two leading spaces. Predict which IDs represent the leading spaces and count whether each list includes a beginning-of-sequence token (BOS). With the 100-merge teaching tokenizer from Route A, run this from the repository root:
+
+```powershell
+py -3 labs/0002-tokenizer/reference/tiny_bpe.py encode --model labs/0002-tokenizer/tokenizer.json --text "  One day"
+```
+
+For the Stories15M side, build the [pinned C probe](../../phase-3-build-numpy/tests/README.md#build-the-c-probe). In the same POSIX shell, pass the literal UTF-8 bytes as hex to preserve both spaces:
+
+```bash
+"$LLAMA2C/fp32_probe" "$STORIES15M" "$LLAMA2C/tokenizer.bin" encode 20204f6e6520646179
+```
+
+If a C compiler is unavailable, the [NumPy reference](../../phase-3-build-numpy/reference/nano_engine.py) can run the Stories15M tokenizer directly with its [pinned `tokenizer.bin`](../../phase-3-build-numpy/tests/RESULTS.md#inputs-and-build) and NumPy installed. Set `LLAMA2C` to the pinned checkout. From the repository root in PowerShell:
+
+```powershell
+$env:LLAMA2C = "$HOME/src/llama2.c"
+$env:PYTHONPATH = 'phase-3-build-numpy/reference'
+@'
+import os
+from pathlib import Path
+from nano_engine import encode, load_vocab
+
+tokenizer = Path(os.environ['LLAMA2C']) / 'tokenizer.bin'
+vocab, btoi, scores = load_vocab(tokenizer, 32000)
+ids = encode('  One day', vocab, btoi, scores)
+print(ids)
+print([vocab[token] for token in ids])
+'@ | py -3 -
+```
+
+<details>
+<summary>Check the fixed example</summary>
+
+| Tokenizer | IDs | Token count |
+| --- | --- | ---: |
+| Teaching BPE, 100 merges | `32, 32, 79, 277, 32, 100, 97, 121` | 8 |
+| Stories15M | `1, 259, 3118, 2462` | 4 including BOS |
+
+The teaching tokenizer uses byte ID 32 twice for the leading spaces and has no BOS. Stories15M starts with BOS ID 1. Its vocabulary has a two-space piece and pieces for ` One` and ` day`. The encoder inserts a dummy leading space for nonempty prompts, and the decoder removes that extra space after BOS, so the original two spaces are recovered. Compare pieces within each vocabulary. Now remove one leading space, predict the change, and run both encoders again.
+
+</details>
+
+## Stretch: inspect another tokenizer
 
 [`inspect_with_hf.py`](inspect_with_hf.py) prints real tokens, IDs, and bytes from a Hugging Face tokenizer. It downloads tokenizer files only — not model weights.
 
