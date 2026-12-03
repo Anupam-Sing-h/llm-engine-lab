@@ -1,23 +1,23 @@
 # 01. Run and measure TinyStories
 
-Build and download the model with the [Phase 0 setup](../phase-0-foundations/04-environment-setup-windows.md). Then run Stories15M from your `llama2.c` checkout so it can find `tokenizer.bin`.
+Build the runner and download the checkpoint with the [CPU setup](../phase-0-foundations/04-environment-setup-windows.md). Before running it, sketch which file supplies the vocabulary and which supplies the weights. The shell starts `run`. The runner reads both files and uses the CPU to compute the next-token scores.
 
 ## Generate the first story
 
-In WSL:
+Run this command in Ubuntu under WSL2 or in macOS Terminal.
 
 ```bash
 cd "${LLAMA2C:-$HOME/src/llama2.c}"
 ./run "${STORIES15M:-$HOME/models/stories15M.bin}" -z tokenizer.bin -i "Once" -n 8 -t 0
 ```
 
-On native Windows, run this from the upstream checkout.
+On native Windows, open PowerShell in the upstream checkout.
 
 ```powershell
 .\run.exe "$HOME/models/stories15M.bin" -z tokenizer.bin -i "Once" -n 8 -t 0
 ```
 
-The eight-step check prints `Once upon a time, there was a`. The runner prints `achieved tok/s` on stderr. Upstream `run.c` uses FP32 weights. Its separate `runq.c` path reads quantized checkpoints. [Pinned FP32 loader](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L143-L169)
+The eight-step check prints `Once upon a time, there was a`. The first word echoes the prompt. The runner prints `achieved tok/s` on stderr. Save the command and continuation in [LOG.md](../LOG.md). Upstream `run.c` uses FP32 weights. Its separate `runq.c` path reads quantized checkpoints. [Pinned FP32 loader](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L143-L169)
 
 | Argument | Meaning |
 | --- | --- |

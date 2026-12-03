@@ -61,6 +61,7 @@
   <div class="widget" id="loop"></div>
 
   <p>Each sampled ID becomes the input to the next forward pass. Decoding that ID also lets the interface display the reply as it grows.</p>
+  <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/01-first-run.md">Run the Stories15M engine on your CPU</a> to see the loop produce a continuation.</p>
 
   <h2>4 · Estimate generation speed</h2>
   <p>Consider one request generating one token at a time with a dense model already in memory. Each forward pass reads most of the weights. When those reads dominate the time per token, memory bandwidth gives a rough generation rate.</p>
