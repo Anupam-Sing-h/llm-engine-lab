@@ -1,6 +1,7 @@
 """Compare the pinned FP32 runner and NumPy reference on Stories15M."""
 
 import argparse
+from dataclasses import dataclass
 from pathlib import Path
 import struct
 import subprocess
@@ -14,6 +15,36 @@ import nano_engine as nano
 
 FIXED_IDS = [1, 3118, 2462, 29892, 263, 2217, 7826, 4257, 365, 2354, 1476, 263, 15709]
 PROMPT = 'One day, a little girl named Lily found a magic'
+LOGIT_ATOL = 2e-4
+
+
+@dataclass(frozen=True)
+class LogitComparison:
+    cosine: float
+    max_abs: float
+    left_top: list[int]
+    right_top: list[int]
+
+    def passes(self, atol=LOGIT_ATOL):
+        return self.cosine > 0.999 and self.max_abs <= atol and self.left_top == self.right_top
+
+
+def compare_logit_rows(left, right):
+    a, b = left.astype(np.float64), right.astype(np.float64)
+    cosine = np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+    max_abs = np.max(np.abs(a - b))
+    left_top = np.argsort(-a, kind='stable')[:5].tolist()
+    right_top = np.argsort(-b, kind='stable')[:5].tolist()
+    return LogitComparison(cosine, max_abs, left_top, right_top)
+
+
+def replay_numpy(config, weights, ids):
+    engine = nano.Engine(config, weights)
+    logits = []
+    for pos, token in enumerate(ids):
+        engine.pos = pos
+        logits.append(engine.forward(token))
+    return np.stack(logits)
 
 
 def run(*args):
@@ -29,27 +60,17 @@ def compare_logits(config, weights, command, artifacts, atol):
     c_path = artifacts / 'c-logits.f32'
     run(*command, 'replay', c_path, *map(str, FIXED_IDS))
     c_logits = np.fromfile(c_path, dtype='<f4').reshape(len(FIXED_IDS), config['vocab_size'])
-    engine = nano.Engine(config, weights)
-    python_logits = []
-    for pos, token in enumerate(FIXED_IDS):
-        engine.pos = pos
-        python_logits.append(engine.forward(token))
-    python_logits = np.stack(python_logits)
+    python_logits = replay_numpy(config, weights, FIXED_IDS)
     python_logits.astype('<f4', copy=False).tofile(artifacts / 'numpy-logits.f32')
 
     require(np.isfinite(c_logits).all() and np.isfinite(python_logits).all(),
             'non-finite logits')
     passed = True
     for pos, (c_row, py_row) in enumerate(zip(c_logits, python_logits)):
-        a, b = c_row.astype(np.float64), py_row.astype(np.float64)
-        cosine = np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
-        max_error = np.max(np.abs(a - b))
-        c_top = np.argsort(-a, kind='stable')[:5]
-        np_top = np.argsort(-b, kind='stable')[:5]
-        top_match = np.array_equal(c_top, np_top)
-        passed &= cosine > 0.999 and max_error <= atol and top_match
-        print(f'pos={pos:2} id={FIXED_IDS[pos]:5} cosine={cosine:.12f} '
-              f'max_abs={max_error:.8g} C top5={c_top.tolist()} NumPy top5={np_top.tolist()}')
+        result = compare_logit_rows(c_row, py_row)
+        passed &= result.passes(atol)
+        print(f'pos={pos:2} id={FIXED_IDS[pos]:5} cosine={result.cosine:.12f} '
+              f'max_abs={result.max_abs:.8g} C top5={result.left_top} NumPy top5={result.right_top}')
     print(f'full-logit elementwise limit: {atol:g}')
     require(passed, 'full-logit comparison failed')
 
@@ -121,7 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('model', 'tokenizer', 'runner', 'probe', 'artifacts'):
         parser.add_argument(f'--{name}', type=lambda path: Path(path).resolve(), required=True)
-    parser.add_argument('--atol', type=float, default=0.0002)
+    parser.add_argument('--atol', type=float, default=LOGIT_ATOL)
     args = parser.parse_args()
     args.artifacts.mkdir(parents=True, exist_ok=True)
 

@@ -38,6 +38,32 @@ Expect `header_bytes 28`, `config 288 768 6 6 6 32000 256`, and `classifier tied
 
 The regression check compares all tensor rows with the NumPy reference. It also uses small tied and untied checkpoints with grouped KV heads and checks that the loader rejects truncated headers, truncated payloads, trailing bytes, and invalid dimensions. Omit `--model` to run just the small fixtures.
 
+## Unit 4.2. Replay token IDs through the FP32 forward pass
+
+Build the pinned upstream `fp32_probe` with the [Phase 3 instructions](../phase-3-build-numpy/tests/README.md#build-the-c-probe). From this directory, build `nano.c` with FP contraction disabled and replay the Phase 3 token IDs. Choose a new output path. The output holds one little-endian FP32 row per token in position order, with one value per vocabulary entry in each row. A write error can leave an incomplete file.
+
+```bash
+gcc -std=c11 -O2 -ffp-contract=off -o nano nano.c -lm
+./nano "$STORIES15M" replay nano-logits.f32 1 3118 2462 29892 263 2217 7826 4257 365 2354 1476 263 15709
+OPENBLAS_NUM_THREADS=1 python3 tests/verify_forward.py --nano ./nano --model "$STORIES15M" \
+  --probe "$LLAMA2C/fp32_probe" --tokenizer "$LLAMA2C/tokenizer.bin"
+```
+
+The comparison uses the Phase 3 maximum absolute error of `2e-4`, cosine above `0.999`, and matching ordered top-five IDs. It checks the fixed prompt, fixtures with four query heads and two KV heads, and a Stories15M replay through position 255. One fixture uses scores large enough to overflow FP32 exponentiation without max subtraction. A replay that would reach position 256 fails before creating an output file.
+
+### Generate text and check token IDs
+
+Use the Phase 3 flags to run the normal C CLI. This greedy run prints `Once upon a time, there was a` and writes the five highest logits after the prompt to stderr.
+
+```bash
+./nano -m "$STORIES15M" -z "$LLAMA2C/tokenizer.bin" -p 'Once' -n 8 -t 0 --probe
+./nano -m "$STORIES15M" -z "$LLAMA2C/tokenizer.bin" -p '  One day' --encode
+OPENBLAS_NUM_THREADS=1 python3 tests/verify_generation.py --nano ./nano --model "$STORIES15M" \
+  --tokenizer "$LLAMA2C/tokenizer.bin" --upstream-probe "$LLAMA2C/fp32_probe"
+```
+
+`--encode` prints prompt IDs including BOS. `--ids` prints the sampled IDs after the prompt. `-n` includes the steps used to process the prompt, and `-n 0` uses the full context. Use `-t 0` for greedy decoding or set `-t`, `--topp`, and `-s` to repeat a sampled run with the same C build. The comparison checks exact prompt IDs, greedy continuations, and repeatable sampling. Without `--upstream-probe`, it compares with NumPy.
+
 ## Acceptance
 
 1. **Check FP32 parity.** Replay the fixed IDs through your C port and compare all logits with your NumPy engine and pinned upstream C. Compare the greedy ID streams on the same prompts. For an argmax difference, record the first changed token, the leading logit gap, and the first differing stage. [Phase 3 protocol](../phase-3-build-numpy/tests/README.md)
