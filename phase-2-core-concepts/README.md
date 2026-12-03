@@ -2,6 +2,10 @@
 
 Seven concepts. Each doc: what it is, the math, how real engines do it, and a **"measure it" drill** you run on your own hardware. One doc per sitting; the drills are the deliverables.
 
+For Unit 2.4, follow [Lesson 0005](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0005-prefill-and-decode.html), then use the [CPU timing lab](../labs/0005-prefill-decode/README.md) with the [prefill and decode chapter](05-memory-bandwidth.md#2-decode-vs-prefill-the-two-regimes).
+
+For Unit 2.5, follow [Lesson 0006](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0006-bandwidth-and-quantization.html) and run the [CPU bandwidth and quantization lab](../labs/0006-bandwidth-quantization/README.md).
+
 | Doc | Concept | Why it matters |
 | --- | --- | --- |
 | [01-tokenization.md](01-tokenization.md) | BPE, SentencePiece, greedy matching | The text↔integers boundary; where "the model is dumb about X" bugs live |

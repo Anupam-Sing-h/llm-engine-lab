@@ -89,7 +89,15 @@ Wv = [[1, 1], [1, -1]]</code></pre>
       <li>Find <code>h * head_size</code>, the offset to the head's query coordinates. In Stories15M, zero-based head 2 reads query coordinates 96 through 143. The score loop uses <code>t &lt;= pos</code>, so the write for the current position is visible. The next two operations are <code>softmax(att, pos + 1)</code> and <code>xb[i] += a * v[i]</code>.</li>
       <li>Find the call that uses <code>w-&gt;wo</code>, then the residual addition <code>x[i] += s-&gt;xb2[i]</code>. In the NumPy reference, look for <code>keys @ qh / np.sqrt(hs)</code> and <code>att @ self.vcache[...]</code>. Its slice <code>:self.pos + 1</code> has the same inclusive logical range as the C loop.</li>
     </ol>
-    <p><a href="https://github.com/karpathy/llama2.c/blob/master/run.c#L216-L304">Upstream attention code in run.c</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py#L218-L243">NumPy reference engine</a>.</p>
+    <p><a href="https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L216-L304">Pinned attention code in run.c</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py#L218-L243">NumPy reference engine</a>.</p>
+    <details id="causal-mask-check">
+      <summary>Add a third token and predict the mask</summary>
+      <p>Keep the query at position 1 and append a third input <code>[3, 1]</code> at position 2. Before calculating, decide which positions the middle query can see. Use the same matrices to find the new key, calculate the three scaled scores, and apply the mask before softmax. Check the sum of the visible weights.</p>
+      <details>
+        <summary>Check the three weights</summary>
+        <p>The new key is <code>[1, 3]</code>. Its raw score <code>7 / √2</code> is the largest. The query can see positions 0 and 1, so the mask changes the scores to <code>[5 / √2, 4 / √2, −∞]</code>. Subtract the largest visible score and exponentiate to get approximately <code>[1, 0.493, 0]</code>. Dividing by the sum gives approximately <code>[0.670, 0.330, 0]</code>. The blocked weight is exactly zero and the two visible weights sum to one.</p>
+      </details>
+    </details>
     <details id="paper-check">
       <summary>Try a second calculation on paper</summary>
       <p>Compute the toy head output for position 0. Which keys can its query see? Then sketch the Stories15M head at position 2 and label the query width, score count, and head output width.</p>
@@ -101,7 +109,7 @@ Wv = [[1, 1], [1, -1]]</code></pre>
   </section>
 
   <nav class="footer-nav" aria-label="Course navigation">
-    <p><a href="../index.html#phase-0">Back to Foundations</a> · <a href="0004-the-kv-cache.html">Continue to Lesson 0004 · The KV cache</a></p>
+    <p><a href="../index.html#phase-0">Back to Foundations</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/ROADMAP.md#phase-0--run-a-model-and-follow-one-token">Phase 0 exit exercise</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/02-guided-tour-of-run-c.md#unit-11--checkpoint-and-buffer-lifetimes">Continue to Unit 1.1</a></p>
   </nav>
 </article>
 </body>

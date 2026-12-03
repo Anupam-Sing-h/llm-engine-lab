@@ -1,198 +1,162 @@
 #!/usr/bin/env python3
-"""nano_engine.py — reference NumPy implementation of the llama2.c forward pass.
+"""FP32 NumPy reference for the legacy llama2.c Stories15M checkpoint."""
 
-Mirrors run.c (karpathy/llama2.c): legacy .bin checkpoint, vocab.bin tokenizer,
-greedy longest-match encode, temperature + top-p sampling, precomputed RoPE tables.
-
-Differences from run.c you should be able to explain:
-  * fp32 throughout — run.c quantizes matmul weights to int8 at load
-  * dictionary-based vocab lookup — run.c binary-searches a sorted copy
-  * everything else is the same math in a different voice
-
-Usage:
-    python3 nano_engine.py -m stories15M.bin -z vocab.bin -p "One day" -n 200 -t 0.8
-    python3 nano_engine.py -m stories15M.bin -z vocab.bin -p "One day" --probe   # top-5 logits
-"""
 import argparse
+import codecs
+import math
 import os
+import re
+import struct
 import sys
 import time
 
 import numpy as np
 
-RMS_EPS = 1e-5
-CHECKPOINT_MAGIC = 20240326
+RMS_EPS = np.float32(1e-5)
 BOS, EOS = 1, 2
+CONFIG_KEYS = ('dim', 'hidden_dim', 'n_layers', 'n_heads', 'n_kv_heads',
+               'vocab_size', 'seq_len')
+HEADER = struct.Struct('<7i')
+TOKEN_HEADER = struct.Struct('<fi')
+BYTE_PIECE = re.compile(rb'<0x([0-9a-fA-F]{2})>')
 
 
-# ----------------------------------------------------------------------------
-# Elementwise helpers (M1)
-# ----------------------------------------------------------------------------
-
-def gelu(x):
-    """Llama-1 style GELU, tanh approximation — the nonlinearity tinyllamas were
-    trained with. Llama 2+ uses SiLU: x * sigmoid(x). Know which model uses which."""
-    return 0.5 * x * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (x + 0.044715 * x ** 3)))
+def silu(x):
+    """x times sigmoid(x), using a stable sigmoid for large inputs."""
+    return x * np.exp(-np.logaddexp(0, -x))
 
 
 def rmsnorm(x, g):
-    """y = x / sqrt(mean(x^2) + eps) * g"""
-    return x / np.sqrt(np.mean(x * x) + RMS_EPS) * g
+    """Scale by the reciprocal root mean square, then by g."""
+    return g * (x * (np.float32(1) / np.sqrt(np.mean(x * x) + RMS_EPS)))
 
 
 def softmax(x):
-    """Numerically stable: subtract the max before exponentiating."""
     e = np.exp(x - np.max(x))
     return e / np.sum(e)
 
 
-# ----------------------------------------------------------------------------
-# Checkpoint loading (M0) — the tensor order IS the file format.
-# Header: magic (uint32), then 7 int32s:
-#   dim, hidden_dim, n_layers, n_heads, n_kv_heads, vocab_size, seq_len
-# Then, in order, fp32 tensors:
-#   emb (V, dim)                     rms_att (L, dim)
-#   wq (L, dim, dim)                 wk (L, kv_dim, dim)
-#   wv (L, kv_dim, dim)              wo (L, dim, dim)
-#   rms_ffn (L, dim)
-#   w1 (L, hidden, dim)              w2 (L, dim, hidden)     w3 (L, hidden, dim)
-#   rms_final (dim)
-#   rope_re (seq, hs/2)              rope_im (seq, hs/2)
-#   [wcls (V, dim) — only present if weights are NOT tied]
-# All matmul weights are stored (out, in): y = W @ x.
-# ----------------------------------------------------------------------------
-
 def load_checkpoint(path):
-    f = open(path, 'rb')
+    """Map the seven-int legacy layout and return the config and tensor views."""
+    with open(path, 'rb') as f:
+        header = f.read(HEADER.size)
+        if len(header) != HEADER.size:
+            raise ValueError("truncated legacy checkpoint header")
+        dim, hidden, layers, heads, kv_heads, signed_vocab, seq = HEADER.unpack(header)
+        vocab_size = abs(signed_vocab)
+        if min(dim, hidden, layers, heads, kv_heads, vocab_size, seq) <= 0:
+            raise ValueError("invalid legacy checkpoint dimensions")
+        if dim % heads or heads % kv_heads or (dim // heads) % 2:
+            raise ValueError("invalid attention head dimensions")
+        head_size = dim // heads
+        kv_dim = kv_heads * head_size
+        shapes = [
+            ('emb', (vocab_size, dim)),
+            ('rms_att', (layers, dim)),
+            ('wq', (layers, dim, dim)),
+            ('wk', (layers, kv_dim, dim)),
+            ('wv', (layers, kv_dim, dim)),
+            ('wo', (layers, dim, dim)),
+            ('rms_ffn', (layers, dim)),
+            ('w1', (layers, hidden, dim)),
+            ('w2', (layers, dim, hidden)),
+            ('w3', (layers, hidden, dim)),
+            ('rms_final', (dim,)),
+            # The pinned C runner skips these two legacy blocks.
+            ('rope_re', (seq, head_size // 2)),
+            ('rope_im', (seq, head_size // 2)),
+        ]
+        if signed_vocab < 0:
+            shapes.append(('wcls', (vocab_size, dim)))
+        count = sum(math.prod(shape) for _, shape in shapes)
+        expected = HEADER.size + 4 * count
+        actual = os.fstat(f.fileno()).st_size
+        if actual != expected:
+            raise ValueError(f"legacy checkpoint size: expected {expected}, found {actual} bytes")
+        data = np.memmap(f, mode='r', dtype='<f4', offset=HEADER.size, shape=(count,))
 
-    def take(*shape):
-        n = 1
-        for s in shape:
-            n *= s
-        buf = np.fromfile(f, dtype=np.float32, count=n)
-        if buf.size != n:
-            raise ValueError(f"checkpoint truncated: wanted {n} floats, got {buf.size}")
-        return buf.reshape(shape)
-
-    magic = np.fromfile(f, dtype=np.uint32, count=1)[0]
-    if magic != CHECKPOINT_MAGIC:
-        raise ValueError(f"bad magic {magic}: not a llama2.c checkpoint")
-
-    cfg = np.fromfile(f, dtype=np.int32, count=7)
-    C = {
-        'dim': int(cfg[0]), 'hidden_dim': int(cfg[1]), 'n_layers': int(cfg[2]),
-        'n_heads': int(cfg[3]), 'n_kv_heads': int(cfg[4]), 'vocab_size': int(cfg[5]),
-        'seq_len': int(cfg[6]),
-    }
-    L, dim, V = C['n_layers'], C['dim'], C['vocab_size']
-    hidden, seq = C['hidden_dim'], C['seq_len']
-    hs = dim // C['n_heads']            # head size
-    kv_dim = C['n_kv_heads'] * hs       # per-layer K/V width
-
-    w = {}
-    w['emb']       = take(V, dim)
-    w['rms_att']   = take(L, dim)
-    w['wq']        = take(L, dim, dim)
-    w['wk']        = take(L, kv_dim, dim)
-    w['wv']        = take(L, kv_dim, dim)
-    w['wo']        = take(L, dim, dim)
-    w['rms_ffn']   = take(L, dim)
-    w['w1']        = take(L, hidden, dim)
-    w['w2']        = take(L, dim, hidden)
-    w['w3']        = take(L, hidden, dim)
-    w['rms_final'] = take(dim)
-    w['rope_re']   = take(seq, hs // 2)   # precomputed rotary tables
-    w['rope_im']   = take(seq, hs // 2)
-
-    # Weight tying: classifier block present only in untied checkpoints.
-    pos = f.tell()
-    f.seek(0, os.SEEK_END)
-    end = f.tell()
-    f.seek(pos)
-    if end - pos >= V * dim * 4:
-        w['wcls'] = take(V, dim)
-    else:
-        w['wcls'] = w['emb']
-    f.close()
-    return C, w
+    weights = {}
+    offset = 0
+    for name, shape in shapes:
+        end = offset + math.prod(shape)
+        weights[name] = data[offset:end].reshape(shape)
+        offset = end
+    if signed_vocab > 0:
+        weights['wcls'] = weights['emb']
+    config = dict(zip(CONFIG_KEYS, (dim, hidden, layers, heads, kv_heads, vocab_size, seq)))
+    return config, weights
 
 
-# ----------------------------------------------------------------------------
-# Tokenizer (M5) — vocab.bin: 256-byte header, then per token:
-#   float32 score, uint32 len, len bytes. 32000 entries.
-# ----------------------------------------------------------------------------
+def load_vocab(path, vocab_size):
+    """Return (vocab, btoi, scores) from the scored tokenizer.bin."""
+    vocab, scores = [], []
+    with open(path, 'rb') as f:
+        header = f.read(4)
+        if len(header) != 4:
+            raise ValueError("truncated tokenizer header")
+        max_token_length = struct.unpack('<I', header)[0]
+        for token in range(vocab_size):
+            record = f.read(TOKEN_HEADER.size)
+            if len(record) != TOKEN_HEADER.size:
+                raise ValueError(f"truncated tokenizer record at ID {token}")
+            score, length = TOKEN_HEADER.unpack(record)
+            if not 0 <= length <= max_token_length:
+                raise ValueError(f"invalid tokenizer piece length at ID {token}")
+            piece = f.read(length)
+            if len(piece) != length:
+                raise ValueError(f"truncated tokenizer piece at ID {token}")
+            vocab.append(piece)
+            scores.append(score)
+        if f.read(1):
+            raise ValueError("tokenizer has more entries than the checkpoint vocabulary")
+    return vocab, {piece: token for token, piece in enumerate(vocab)}, scores
 
-def load_vocab(path):
-    f = open(path, 'rb')
-    f.seek(256)  # skip header
-    vocab = []   # raw bytes per id
-    scores = []  # unused at encode time; run.c stores them too
-    while True:
-        s = np.fromfile(f, dtype=np.float32, count=1)
-        if s.size == 0:
-            break
-        n = np.fromfile(f, dtype=np.uint32, count=1)[0]
-        b = f.read(int(n))
-        if len(b) != n:
-            raise ValueError("vocab file truncated")
-        vocab.append(b)
-        scores.append(float(s[0]))
-    f.close()
-    btoi = {b: i for i, b in enumerate(vocab)}
-    return vocab, btoi
 
-
-def encode(text, btoi, max_token_len=27):
-    """Greedy longest-match 'fake BPE'. Works on BYTES (not str) so any input
-    round-trips; unknown bytes are skipped one at a time, like run.c."""
-    data = text.encode('utf-8')
+def encode(text, vocab, btoi, scores):
+    """Seed with UTF-8 code points and merge the highest-scoring pair first."""
+    if '\0' in text:
+        raise ValueError("the upstream tokenizer cannot encode NUL in a prompt")
     tokens = [BOS]
-    i = 0
-    best = min(max((len(b) for b in btoi), default=1), max_token_len)
-    while i < len(data):
-        for n in range(min(best, len(data) - i), 0, -1):
-            piece = bytes(data[i:i + n])
-            if piece in btoi:
-                tokens.append(btoi[piece])
-                i += n
-                break
+    if text:
+        tokens.append(btoi[b' '])
+    for char in text:
+        data = char.encode('utf-8')
+        token = btoi.get(data)
+        if token is None:
+            tokens.extend(byte + 3 for byte in data)
         else:
-            i += 1  # skip a byte the vocab can't match
-    return tokens
+            tokens.append(token)
+
+    while True:
+        best_score, best_id, best_index = -1e10, None, None
+        for index in range(len(tokens) - 1):
+            pair = vocab[tokens[index]] + vocab[tokens[index + 1]]
+            token = btoi.get(pair)
+            if token is not None and scores[token] > best_score:
+                best_score, best_id, best_index = scores[token], token, index
+        if best_id is None:
+            return tokens
+        tokens[best_index:best_index + 2] = [best_id]
 
 
 def make_decoder(vocab):
-    """run.c's pending-buffer trick: some tokens are fragments of multi-byte
-    UTF-8, so hold bytes back until they form a complete sequence."""
-    buf = bytearray()
+    """Decode token pieces incrementally, including consecutive fallback bytes."""
+    utf8 = codecs.getincrementaldecoder('utf-8')(errors='replace')
 
-    def decode(token):
-        if token == BOS:
+    def decode(previous, token):
+        piece = vocab[token]
+        if previous == BOS and piece.startswith(b' '):
+            piece = piece[1:]
+        byte_piece = BYTE_PIECE.fullmatch(piece)
+        if byte_piece:
+            piece = bytes([int(byte_piece[1], 16)])
+        # Match the C printer for ASCII controls. Buffer high bytes for UTF-8.
+        if len(piece) == 1 and (piece[0] < 32 or piece[0] == 127) and not piece.isspace():
             return ''
-        if token == EOS:
-            return '</s>'
-        buf.extend(vocab[token])
-        s = bytes(buf)
-        try:
-            buf.clear()
-            return s.decode('utf-8')
-        except UnicodeDecodeError:
-            pass
-        # flush the longest valid prefix, keep the tail pending
-        for k in range(len(s) - 1, 0, -1):
-            try:
-                text = s[:k].decode('utf-8')
-                del buf[:k]
-                return text
-            except UnicodeDecodeError:
-                continue
-        return ''
+        return utf8.decode(piece)
+
     return decode
 
-
-# ----------------------------------------------------------------------------
-# Forward pass (M3/M4) — one token at a time, KV cache in Engine.
-# ----------------------------------------------------------------------------
 
 class Engine:
     def __init__(self, C, w):
@@ -202,134 +166,155 @@ class Engine:
         self.kcache = np.zeros((C['n_layers'], C['seq_len'], self.kv_dim), dtype=np.float32)
         self.vcache = np.zeros_like(self.kcache)
         self.pos = 0
+        pairs = np.arange(0, self.hs, 2, dtype=np.float32)
+        frequencies = np.float32(1) / np.power(np.float32(10000), pairs / self.hs)
+        angles = np.arange(C['seq_len'], dtype=np.float32)[:, None] * frequencies
+        self.rope_re, self.rope_im = np.cos(angles), np.sin(angles)
 
     def rope(self, x, n_heads):
-        """Rotate (even, odd) pairs of each head by the precomputed angle at
-        self.pos. x: (n_heads * hs,) — same math as run.c's inline loops."""
-        re = self.w['rope_re'][self.pos]   # (hs/2,)
-        im = self.w['rope_im'][self.pos]
+        """Rotate adjacent pairs in each head at the current position."""
+        re, im = self.rope_re[self.pos], self.rope_im[self.pos]
         x = x.reshape(n_heads, self.hs)
-        x0, x1 = x[:, 0::2], x[:, 1::2]    # pair components
-        r0 = x0 * re - x1 * im
-        r1 = x0 * im + x1 * re
-        x[:, 0::2], x[:, 1::2] = r0, r1
+        even, odd = x[:, 0::2], x[:, 1::2]
+        rotated_even = even * re - odd * im
+        rotated_odd = even * im + odd * re
+        x[:, 0::2], x[:, 1::2] = rotated_even, rotated_odd
         return x.reshape(-1)
 
     def forward(self, token):
         C, w = self.C, self.w
+        if not 0 <= self.pos < C['seq_len']:
+            raise ValueError("position is outside the model context")
+        if not 0 <= token < C['vocab_size']:
+            raise ValueError("token is outside the model vocabulary")
         hs = self.hs
-        x = w['emb'][token].astype(np.float32).copy()
+        scale = np.sqrt(np.float32(hs))
+        gqa = C['n_heads'] // C['n_kv_heads']
+        x = w['emb'][token]
 
-        for l in range(C['n_layers']):
-            # ---- attention block
-            xb = rmsnorm(x, w['rms_att'][l])
-            q = w['wq'][l] @ xb
-            k = w['wk'][l] @ xb
-            v = w['wv'][l] @ xb
-            q = self.rope(q, C['n_heads'])
-            k = self.rope(k, C['n_kv_heads'])
-            self.kcache[l, self.pos] = k          # the cache write
-            self.vcache[l, self.pos] = v
+        for layer in range(C['n_layers']):
+            xb = rmsnorm(x, w['rms_att'][layer])
+            q = self.rope(w['wq'][layer] @ xb, C['n_heads'])
+            k = self.rope(w['wk'][layer] @ xb, C['n_kv_heads'])
+            v = w['wv'][layer] @ xb
+            self.kcache[layer, self.pos] = k
+            self.vcache[layer, self.pos] = v
 
-            xb2 = np.empty(C['dim'], dtype=np.float32)
-            gqa = C['n_heads'] // C['n_kv_heads']  # 1 when n_kv == n_heads
-            for h in range(C['n_heads']):
-                hkv = h // gqa
-                qh = q[h * hs:(h + 1) * hs]
-                keys = self.kcache[l, :self.pos + 1, hkv * hs:(hkv + 1) * hs]
-                att = softmax(keys @ qh / np.sqrt(hs))    # scores over 0..pos
-                xb2[h * hs:(h + 1) * hs] = att @ self.vcache[l, :self.pos + 1,
-                                                             hkv * hs:(hkv + 1) * hs]
-            x = x + w['wo'][l] @ xb2             # residual #1
+            attention = np.empty(C['dim'], dtype=np.float32)
+            prefix = slice(self.pos + 1)
+            for head in range(C['n_heads']):
+                kv_head = head // gqa
+                query = slice(head * hs, (head + 1) * hs)
+                kv = slice(kv_head * hs, (kv_head + 1) * hs)
+                keys = self.kcache[layer, prefix, kv]
+                values = self.vcache[layer, prefix, kv]
+                att = softmax(keys @ q[query] / scale)
+                attention[query] = att @ values
+            x = x + w['wo'][layer] @ attention
 
-            # ---- FFN block (gated, three matmuls)
-            xb = rmsnorm(x, w['rms_ffn'][l])
-            x = x + w['w2'][l] @ (gelu(w['w1'][l] @ xb) * (w['w3'][l] @ xb))  # residual #2
+            xb = rmsnorm(x, w['rms_ffn'][layer])
+            gate = silu(w['w1'][layer] @ xb)
+            x = x + w['w2'][layer] @ (gate * (w['w3'][layer] @ xb))
 
-        x = rmsnorm(x, w['rms_final'])
-        return w['wcls'] @ x                    # logits (V,)
+        return w['wcls'] @ rmsnorm(x, w['rms_final'])
 
-
-# ----------------------------------------------------------------------------
-# Sampling (M6) — temperature, then top-p with the crossing entry included.
-# ----------------------------------------------------------------------------
 
 def sample(logits, temperature, topp, rng):
-    if temperature <= 0.0:                       # greedy
+    if temperature <= 0:
         return int(np.argmax(logits))
-    probs = softmax(logits / temperature)
-    if topp <= 0.0 or topp >= 1.0:
-        return int(np.searchsorted(np.cumsum(probs), rng.random()))
-    order = np.argsort(probs)[::-1]             # descending
-    sorted_p = probs[order]
-    cutoff = int(np.searchsorted(np.cumsum(sorted_p), topp)) + 1  # keep the crossing entry
-    kept = sorted_p[:cutoff] / np.sum(sorted_p[:cutoff])
-    i = int(np.searchsorted(np.cumsum(kept), rng.random()))
-    return int(order[i])
+    centered = logits - np.max(logits)
+    if temperature < np.finfo(logits.dtype).tiny:
+        centered = centered.astype(np.float64)
+    # Very small temperatures can send negative scores to -inf.
+    with np.errstate(over='ignore'):
+        probs = softmax(centered / temperature)
+    coin = rng.random()
+    if topp <= 0 or topp >= 1 or probs.size == 1:
+        cdf = np.cumsum(probs)
+        return min(int(np.searchsorted(cdf, coin, side='right')), probs.size - 1)
+
+    cutoff = (1 - topp) / (probs.size - 1)
+    candidates = np.flatnonzero(probs >= cutoff)
+    if not candidates.size:
+        return int(np.argmax(probs))
+    order = candidates[np.argsort(-probs[candidates], kind='stable')]
+    cdf = np.cumsum(probs[order])
+    last = min(int(np.searchsorted(cdf, topp, side='right')), len(order) - 1)
+    draw = np.searchsorted(cdf[:last + 1], coin * float(cdf[last]), side='right')
+    return int(order[min(int(draw), last)])
 
 
-# ----------------------------------------------------------------------------
-# Generate loop + CLI
-# ----------------------------------------------------------------------------
+def generate(engine, tokens, steps, temperature, topp, rng, probe=None):
+    """Yield (previous ID, next ID, forced) for each upstream generation step."""
+    seq_len = engine.C['seq_len']
+    limit = seq_len if steps == 0 else min(steps, seq_len)
+    token = tokens[0]
+    for pos in range(limit):
+        engine.pos = pos
+        logits = engine.forward(token)
+        if probe is not None and pos == len(tokens) - 1:
+            probe(pos, token, logits)
+        forced = pos < len(tokens) - 1
+        next_id = tokens[pos + 1] if forced else sample(logits, temperature, topp, rng)
+        yield token, next_id, forced
+        if next_id == BOS:
+            break
+        token = next_id
+
 
 def run(args):
     C, w = load_checkpoint(args.model)
-    vocab, btoi = load_vocab(args.vocab)
-    rng = np.random.default_rng(args.seed)
+    vocab, btoi, scores = load_vocab(args.vocab, C['vocab_size'])
+    tokens = encode(args.prompt, vocab, btoi, scores)
     engine = Engine(C, w)
     decode = make_decoder(vocab)
+    rng = np.random.default_rng(args.seed)
 
-    tokens = encode(args.prompt, btoi)
-    n_forced = len(tokens) - 1                  # prompt tokens beyond BOS
-    total = n_forced + args.steps
+    def probe(pos, token, logits):
+        top = np.argsort(-logits, kind='stable')[:5]
+        print(f"top-5 logits after prompt (pos={pos}, input={token}):", file=sys.stderr)
+        for token_id in top:
+            label = vocab[token_id].decode('utf-8', errors='replace')
+            print(f"  id={token_id} {label!r:14} logit={logits[token_id]:.7f}", file=sys.stderr)
 
-    t0, n_printed = time.perf_counter(), 0
-    token = tokens[0]                           # BOS
-    for i in range(total):
-        logits = engine.forward(token)
-        if engine.pos + 1 >= C['seq_len']:
-            break
-        engine.pos += 1
-
-        if i == n_forced - 1 or (n_forced == 0 and i == 0):
-            if args.probe:                      # the Phase 3 cross-check tool
-                top = np.argsort(logits)[::-1][:5]
-                print('\ntop5 logits after prompt:', file=sys.stderr)
-                for t in top:
-                    label = vocab[t].decode('utf-8', errors='replace')
-                    print(f"  id={t} {label!r:14} logit={logits[t]:.3f}", file=sys.stderr)
-
-        if i < n_forced:
-            nxt = tokens[1 + i]                 # still consuming the prompt
-        else:
-            nxt = sample(logits, args.temperature, args.topp, rng)
-
-        token = nxt
-        if nxt == EOS:
-            break
-        piece = decode(nxt)
-        if piece:
-            print(piece, end='', flush=True)
-            n_printed += 1
-
-    dt = time.perf_counter() - t0
+    start = time.perf_counter()
+    count = 0
+    for previous, token, _ in generate(engine, tokens, args.steps, args.temperature,
+                                        args.topp, rng, probe if args.probe else None):
+        count += 1
+        if token != BOS:
+            print(decode(previous, token), end='', flush=True)
     print()
-    if n_printed:
-        print(f"[{n_printed} tok in {dt:.2f}s = {n_printed / dt:.1f} tok/s]",
+    if count:
+        elapsed = time.perf_counter() - start
+        print(f"[{count} forward steps in {elapsed:.3f}s = {count / elapsed:.1f} steps/s]",
               file=sys.stderr)
 
 
 def main():
-    p = argparse.ArgumentParser(description='nano_engine: NumPy llama2.c reference')
-    p.add_argument('-m', '--model', default='stories15M.bin')
-    p.add_argument('-z', '--vocab', default='vocab.bin')
-    p.add_argument('-p', '--prompt', default='')
-    p.add_argument('-n', '--steps', type=int, default=256)
-    p.add_argument('-t', '--temperature', type=float, default=1.0)
-    p.add_argument('--topp', type=float, default=0.9)
-    p.add_argument('-s', '--seed', type=int, default=42)
-    p.add_argument('--probe', action='store_true', help='print top-5 logits after prompt')
-    run(p.parse_args())
+    parser = argparse.ArgumentParser(description='NumPy llama2.c FP32 reference')
+    parser.add_argument('-m', '--model', default='stories15M.bin')
+    parser.add_argument('-z', '--vocab', '--tokenizer', default='tokenizer.bin')
+    parser.add_argument('-p', '--prompt', default='')
+    parser.add_argument('-n', '--steps', type=int, default=256,
+                        help='total forward steps including prompt (0 uses full context)')
+    parser.add_argument('-t', '--temperature', type=float, default=1.0)
+    parser.add_argument('--topp', type=float, default=0.9)
+    parser.add_argument('-s', '--seed', type=int, default=42)
+    parser.add_argument('--probe', action='store_true', help='print top-5 logits after prompt')
+    args = parser.parse_args()
+    if args.steps < 0 or args.seed < 0:
+        parser.error('steps and seed must be nonnegative')
+    if not math.isfinite(args.temperature):
+        parser.error('temperature must be finite')
+    if not 0 <= args.topp <= 1:
+        parser.error('top-p must be in [0, 1]')
+    try:
+        if hasattr(sys.stdout, 'reconfigure'):
+            sys.stdout.reconfigure(encoding='utf-8')
+        run(args)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
 
 
 if __name__ == '__main__':

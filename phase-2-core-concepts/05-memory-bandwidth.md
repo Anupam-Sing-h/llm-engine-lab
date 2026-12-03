@@ -24,10 +24,12 @@ Sanity checks you can now do unprompted: a Q4 7B (~3.8 GB) on CPU DDR4 ≈ 8–1
 
 ## 2. Decode vs prefill (the two regimes)
 
-- **Decode** (batch 1): every weight byte is read once per token and used for *one* row of arithmetic → arithmetic intensity ~0.5–2 FLOP/byte → **memory-bound everywhere**, on every consumer device and most datacenter ones.
-- **Prefill** (the prompt, a batch of n positions): every weight byte is read once and used n times → intensity scales with n → **compute-bound** past a few dozen tokens. This is why a long prompt processes in a blink while the reply crawls, and why prompt-tok/s and generation-tok/s are reported as different numbers by every serious engine.
+Work through [Lesson 0005](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0005-prefill-and-decode.html), then time the pinned Stories15M engine with the [CPU lab](../labs/0005-prefill-decode/README.md).
 
-Engines are tuned differently per regime: decode wants skinny bandwidth-optimal GEMV kernels; prefill wants fat compute-optimal GEMM. Same weights, same math, opposite physics.
+- **Prefill** processes the prompt and writes its keys and values to the cache. The last prompt forward produces the logits that select the first generated token. The pinned C runner calls `forward` once per prompt position. Engines with batched prefill can reuse a block of weights across multiple prompt positions in a matrix multiply, raising the amount of arithmetic per byte of weight traffic.
+- **Decode** feeds a generated token back into the model to produce the next one. A batch-one decode step can spend much of its time moving weights for matrix–vector products. It also reads the visible KV cache, which grows with the prompt and generated prefix. The balance between bandwidth and computation depends on the engine, hardware, and context length.
+
+Count BOS as one of the prompt IDs. For a request with `P` prompt IDs and `G` emitted IDs, the lab measures `P` prompt forwards and `G − 1` subsequent decode forwards. It reports prompt processing, time to first token, and subsequent decode separately. Model setup includes opening and mapping the weight file. The first forward can still incur page faults as it touches the mapped weights.
 
 ## 3. The offload cliff (the diagram that explains your laptop)
 
@@ -57,10 +59,10 @@ Same formula, different constant: unified memory means no PCIe cliff — CPU and
 
 ## 5. Measure-it drills
 
-**Drill 1 — your own roofline.** From Phase 1's timing table: compute measured/theory ratio for the three story models. Anything below ~0.4 means overhead (single thread! run.c is single-threaded — CPU engines multithread to *aggregate* per-core bandwidth demand across channels; that's the next lever and why llama.cpp CPU decode uses all cores).
+**Drill 1 — Estimate batch-one decode.** Use [Lesson 0006](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0006-bandwidth-and-quantization.html) and the [CPU lab](../labs/0006-bandwidth-quantization/README.md) to measure copy bandwidth and count dense matrix and KV reads. Hold the bandwidth fixed while changing the visible context from 16 to 256 positions. Compare the estimate with the measured decode rates from Unit 2.4 and explain what the copy workload leaves out.
 
-**Drill 2 — the batch epiphany.** In any engine with a chat UI, time a 3000-token prompt's *processing* time (before first output token) vs 3000 tokens of *generation*. Compute prefill tok/s vs decode tok/s. Expect a 10–100× gap. That gap *is* doc §2 made visible on your desk; record both numbers.
+**Drill 2 — Predict the cost of a longer prompt.** Use the [CPU lab](../labs/0005-prefill-decode/README.md) to compare two prompt lengths with the same emitted-token count. Predict changes in prefill time, time to first token, and time per subsequent token. Record the medians, ranges, and run counts. Use the visible cache prefix and the pinned runner's single-position `forward` calls to explain what you observe.
 
 **Drill 3 — size-ladder planning.** You already computed the 7B ladder in doc 04 Drill 3. Extend it: for each rung, predict tok/s on DDR4, on the 1650 (fitting cases), on M2. This is the table you'll re-verify empirically in Phase 5 doc 03 with the offload sweep — keep it; comparing predicted vs measured is the drill.
 
-One-sentence exit answer: **"Decode is bandwidth-bound everywhere, prefill becomes compute-bound, offload yields a bandwidth-weighted average with cheap small crossings, and every fit/speed question is answered by dividing the relevant bandwidth by bytes per token — before downloading anything."**
+For the exit exercise, identify one workload where weight traffic dominates and one factor that could invalidate your bandwidth estimate. Explain how batching prompt positions changes weight reuse and how a longer prefix changes the KV traffic during decode.

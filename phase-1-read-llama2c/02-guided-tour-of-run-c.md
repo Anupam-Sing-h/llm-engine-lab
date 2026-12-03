@@ -1,6 +1,6 @@
 # 02 — Guided tour of `run.c`
 
-The centerpiece of Phase 1. Read this doc with the file open. Function names and behavior are stable; exact line numbers drift with the repo, so every section below tells you *what to find*, not where.
+Open the [pinned `run.c`](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c) and keep your [first-run command](01-first-run.md#generate-the-first-story) nearby. Start with the lifetimes of the weights and buffers, then follow one token through the generation loop.
 
 ## 0. Reading order
 
@@ -16,23 +16,55 @@ Resist reading top to bottom. Read in dependency order — every function is rea
 7. sample       (temperature + top-p)
 ```
 
-The rest of this doc walks those seven stops with the questions you must answer at each.
+Follow [Unit 1.1](#unit-11--checkpoint-and-buffer-lifetimes) for steps 1–2. In [Unit 1.2](#unit-12--trace-the-generation-loop), start at `generate`, then come back to the sections on `forward`, the helpers, the tokenizer, and the sampler as you encounter each call. In [Unit 1.3](03-exercises.md#unit-13--capture-a-reusable-probe), capture a run you can compare with your own engine later.
 
 ---
 
-## 1. The structs — the data model
+## Unit 1.1 · Checkpoint and buffer lifetimes
+
+Before reading the code, predict the file byte offset of embedding row 1, column 2 in Stories15M. Both indices start at zero. The checkpoint starts with seven 4-byte integers, the embedding table comes first, and a row contains 288 FP32 values. Reuse the row-major calculation from [Unit 0.2](../phase-0-foundations/03-math-toolkit.md#row-major-indexing).
+
+| Data | Set up at startup | During `forward` | Cleanup |
+| --- | --- | --- | --- |
+| `Config` | `read_checkpoint` reads the seven integers into the `Transformer` | Supplies dimensions and loop bounds | The struct lives with the `Transformer` in `main` |
+| `TransformerWeights` | `memory_map_weights` sets tensor pointers into the checkpoint mapping | The pointers read model weights | `free_transformer` unmaps the file and closes its descriptor |
+| `RunState` scratch | `malloc_run_state` allocates `x`, `q`, `logits`, and other temporary arrays | The next forward pass can overwrite these values | `free_run_state` frees the allocations |
+| `RunState` KV cache | `malloc_run_state` allocates key and value arrays for all layers and positions | Each layer writes the current position and reads the visible prefix | `free_run_state` frees both arrays |
+
+In your `my_run.c` copy, add this immediately after `build_transformer(&transformer, checkpoint_path)` in `main`. The expression inside `fprintf` measures the offset from the start of the mapped file. Casting each pointer to a byte pointer makes the subtraction count bytes. Compile the copy with the [same CPU build flags](../phase-0-foundations/04-environment-setup-windows.md#build-and-download-in-wsl-or-macos) and run the same `Once` command with `my_run` as the executable.
+
+```c
+size_t row = 1;
+size_t column = 2;
+const float *embedding = transformer.weights.token_embedding_table;
+const float *entry = embedding + row * transformer.config.dim + column;
+fprintf(stderr, "embedding byte=%td value=%.9g\n",
+        (const unsigned char *)entry - (const unsigned char *)transformer.data,
+        *entry);
+```
+
+<details>
+<summary>Check your offset</summary>
+
+`28 + (1 × 288 + 2) × 4 = 1188` bytes. Now change to row 2, column 1 and predict the new offset before rerunning. For either run, Python can read the printed byte offset independently. With `offset` set to the number printed by C, seek there in the binary file and decode the next four bytes with `struct.unpack('<f', file.read(4))`.
+
+</details>
+
+With the source closed, explain what happens to the classifier pointer when the header's vocabulary field is positive. Which allocation holds the previous token's keys when the next `forward` call begins?
+
+### The structs
 
 Five small structs hold the entire engine's state. Before anything else, write down what each is *for* in one line:
 
 - **Config** — the seven numbers that describe the model: `dim, hidden_dim, n_layers, n_heads, n_kv_heads, vocab_size, seq_len`. Every malloc in the file is derived from these. This is what a "7B model config" is — seven integers.
 - **TransformerWeights** holds pointers into the mapped FP32 checkpoint. Find how the sign of `vocab_size` tells `read_checkpoint` whether `wcls` reuses the embedding table. Follow the offsets in `memory_map_weights` against the Phase 0 tensor manifest.
-- **RunState** — the *scratch space*: every intermediate vector the forward pass needs (`x`, `xb`, `hb`, `q`, `k`, `v`, attention scores, `logits`), plus the **KV cache**. Question to answer: why is all of this `calloc`'d once at startup instead of allocated per token? (Answer in terms of both speed and what would happen at `seq_len` boundary.)
+- **RunState** holds reusable intermediate buffers (`x`, `xb`, `hb`, `q`, attention scores, `logits`) and the KV cache. During `forward`, `k` and `v` point to the current layer and position in the cache arrays. Find where those pointers are set and why they need no separate allocation.
 - **Tokenizer** — the vocab strings, their scores, a sorted copy for lookup, and `max_token_length`.
 - **Sampler** — `temperature`, `topp`, the RNG state, and a `probindex` scratch array for top-p. Note how little state sampling needs: two floats and a dice roll.
 
 **Checkpoint quiz 1.** Compute the KV allocation for Stories15M. The cache holds `n_layers × 2 × seq_len × kv_dim` floats. With `kv_dim = 288`, the payload is `6 × 2 × 256 × 288 × 4 = 3,538,944 bytes`, or 3.375 MiB. Compute it again for a model with 32 layers, 32 query heads, eight KV heads, head size 128, 4,096 positions, and FP32. The payload is 1 GiB. [Lesson 0004's calculator](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0004-the-kv-cache.html#memory) can check both results.
 
-## 2. `main` — the wiring
+### `main` wires the objects together
 
 Answer these while reading:
 
@@ -106,12 +138,34 @@ Read `sample(logits, ...)`:
 2. Where does the seed enter, and why does the same seed + same prompt reproduce exactly?
 3. Top-k is *not* implemented. Sketch how you'd add it (you will, in Exercise 3).
 
-## 7. `generate` — the loop you already know
+## Unit 1.2 · Trace the generation loop
 
-`generate` calls `forward` for each input token. While it consumes the prompt, it takes the next prompt token. At the last prompt position and after it, it samples the next token from the logits. It prints that token's text piece and uses its ID for the next iteration. Find the step limit and the separate condition that checks token ID 1. [Upstream generation loop](https://github.com/karpathy/llama2.c/blob/master/run.c#L671-L719)
+Predict when a greedy run of `Once` first uses `sample`. The tokenizer produces two IDs including BOS. Trace `main` into `generate`, then locate `encode`, `forward`, `sample`, `decode`, and the reassignment of the current token. Each `forward` call runs every layer. [Pinned generation loop](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L727-L779)
+
+| When | What happens |
+| --- | --- |
+| Once per run | `main` builds the transformer, tokenizer, and sampler, then `generate` encodes the prompt with BOS |
+| Each position | `forward` produces next-token logits. `generate` either takes the next prompt ID or samples an ID, then decodes and prints the selected piece unless the loop stops on BOS |
+| Each layer inside `forward` | Normalize, project Q/K/V, apply causal attention, and apply the feed-forward branch with residual additions |
+
+Run the [first-run command](01-first-run.md#generate-the-first-story) with `-n 1`, then with `-n 2`. Record which output comes from the prompt and which piece comes from the first greedy decision. [The one-head walkthrough](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html#run-c) follows the inner attention calculation for a single `forward` call.
+
+<details>
+<summary>Check the two positions</summary>
+
+| `pos` | ID read by `forward` | How `generate` picks the next ID | Next ID |
+| ---: | ---: | --- | ---: |
+| 0 | 1 (BOS) | Takes the remaining prompt ID | 9038 (`Once`) |
+| 1 | 9038 (`Once`) | Samples at temperature zero | 2501 (` upon`) |
+
+The sampled piece is printed at the end of position 1. Its ID becomes the input to `forward` at position 2 if the step budget allows another iteration.
+
+</details>
+
+Change the prompt to `One day`. Predict the first step budget that can print a sampled piece, then check the run. Which logit row selects that piece? How many times has layer 0 run by then?
 
 ---
 
 ## When you're done
 
-You have now read a complete engine: loader, tokenizer, transformer, sampler, loop. Two things remain: the exercises (doc 03) — which turn reading into ownership — and the honest admission of what this engine *lacks* compared to llama.cpp: no multi-threading, no GEMM prefill, no GGUF or int4, no batching, no offload. That admission is the Phase 2 syllabus.
+Continue to [Unit 1.3](03-exercises.md#unit-13--capture-a-reusable-probe) and capture the inputs and logits on both sides of the prompt boundary.

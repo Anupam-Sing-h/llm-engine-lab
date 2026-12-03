@@ -13,16 +13,48 @@ y[i] = Σ_j W[i][j] × x[j]
 
 - The weight matrix is stored **row-major**: row `i` of `W` is contiguous in memory, and computing `y[i]` is a **dot product** of that row with `x`.
 - (out, in) layout means "one output row per dot product." When you read `wq[l] @ x` in Python or `matmul(wq[l], x, ...)` in C, this is the shape underneath.
-- Its cost: `out × in` multiply-adds and **the same number of weight bytes read**. One pass over W per token. This is doc 01's "every weight, once per token," now with a face.
+- One pass over `W` uses `out × in` multiply-adds and reads `out × in × bytes_per_weight` bytes of weights.
 
 **GEMV vs GEMM.** Multiply one vector by a matrix (batch = 1) → GEMV, memory-bound. Multiply a *batch* of vectors (the whole prompt at once) by a matrix → GEMM, compute-bound, because W is read once and *reused* across the batch. This distinction is exactly **decode vs prefill**, and it's why prompt processing feels instant relative to generation. Hold this thought until Phase 2 doc 05 — it decides everything about how engines are tuned.
+
+### Row-major indexing
+
+Treat each row of this 2 × 3 matrix as an embedding. Token ID `1` selects the second row. Before running the programs, predict the value at feature `2` and its offset from the start of the matrix in elements and in bytes. Use zero-based indices and four bytes per float.
+
+```text
+           feature 0   1   2
+token 0            2   3   5
+token 1            7  11  13
+```
+
+Row-major storage puts each complete row before the next one. The element offset is `row * columns + column`. A stride is the distance you move for one step along an axis. Here the row stride is `3 * 4 = 12` bytes and the column stride is `4` bytes. The whole matrix takes `2 * 3 * 4 = 24` bytes.
+
+From the repository root in WSL or macOS, run both programs. Python uses its standard library.
+
+```bash
+python3 labs/row-major/matrix.py
+probe=$(mktemp)
+cc -std=c11 -Wall -Wextra -o "$probe" labs/row-major/matrix.c && "$probe"
+rm -- "$probe"
+```
+
+Python uses `array("f")` for contiguous native floats and views that same buffer as two dimensions. The program uses the view's byte strides to find the flat index, then prints the value through both views. C uses a flat `float` array. `weights + token_id * COLS` points to the first element of the selected row. Adding `feature` moves to the selected cell. Subtracting the two pointers `cell - weights` counts elements. Multiplying by `sizeof *cell` converts that count to bytes.
+
+Open the [run record](../labs/row-major/RESULTS.md) after making your prediction. Then set `feature` to `0` in both programs, predict the new offsets and value, and run them again. Keep `token_id` at `1`.
+
+Multiply the same matrix by `[1, 0, -1]` on paper. Each output entry is the first value in its row minus the last, so check your result against `[2 - 5, 7 - 13]`.
+
+1. If you step down one row and stay in the same column, how many elements and bytes do you move?
+2. If each element takes two bytes, what stays the same about the index and what changes about the byte offset?
+
+Next, [follow one attention head](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html) in unit 0.3.
 
 ## 2. The supporting cast
 
 - **Stable softmax.** Never exponentiate raw logits: `softmax(x) = exp(x - max(x)) / Σ exp(x - max(x))`. Subtracting the max prevents overflow; the result is identical mathematically. `run.c` does this; so does every engine. Find it when you read.
 - **RMSNorm.** `x / sqrt(mean(x²) + 1e-5) * g`. One reduction, one broadcast multiply. (Phase 0 doc 02 §4.)
 - **RoPE rotation.** 2-D rotations of (even, odd) pairs: `(x0·cos − x1·sin, x0·sin + x1·cos)`. Nothing more.
-- **GELU/SiLU.** Elementwise nonlinearities. Cheap. Only needed once per hidden element.
+- **SiLU.** Stories15M uses this elementwise gate. Multiply each gate projection value by its sigmoid.
 
 If you can implement dot product, stable softmax, RMSNorm, and a 2×2 rotation, you can implement the entire forward pass. That's Phase 3's actual syllabus.
 

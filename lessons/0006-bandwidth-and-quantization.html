@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Estimate batch-one decode from memory traffic and measure the error of one int8 weight group.">
+  <title>Lesson 0006 · Bandwidth and one-vector quantization</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="lesson">
+  <header>
+    <p class="eyebrow">Lesson 0006 · Unit 2.5 · 25–40 minutes</p>
+    <h1>How much memory does one decode step read?</h1>
+    <p class="lede">Predict what changes when the visible context grows. Then change one weight and see how an int8 group’s reconstruction error moves.</p>
+  </header>
+  <nav aria-label="On this page">
+    <a href="#bandwidth">Decode traffic</a> · <a href="#quantization">Quantize one vector</a> · <a href="#run">Run on CPU</a>
+  </nav>
+
+  <section aria-labelledby="bandwidth">
+    <h2 id="bandwidth">Count the bytes for one token</h2>
+    <p>Recall when the KV cache is read and which forward pass produces the first output in <a href="0005-prefill-and-decode.html">Lesson 0005</a>. A decode step for one sequence reads the same dense matrix weights each time. Its attention reads the keys and values for the visible positions, including the current input position.</p>
+    <div class="stations" aria-label="Parts of the read estimate">
+      <div class="station"><h4>Dense weights</h4><p>60,751,872 bytes for the six layers’ projection matrices and the vocabulary classifier.</p></div>
+      <div class="station"><h4>Cached keys and values</h4><p>6 layers × 2 arrays × 288 values × 4 bytes per visible position.</p></div>
+      <div class="station"><h4>Read-bandwidth estimate</h4><p>Divide available bytes per second by the sum of these bytes per token.</p></div>
+    </div>
+    <p>Predict which term changes between 16 and 256 visible positions. Check it at a fixed bandwidth.</p>
+    <div class="widget controls" id="decode-budget" hidden>
+      <label for="read-bandwidth">Bandwidth in decimal GB/s</label>
+      <input id="read-bandwidth" type="number" inputmode="decimal" min="0.01" max="1000" step="any" value="20">
+      <label for="visible-context">Visible positions</label>
+      <select id="visible-context">
+        <option value="16">16 positions</option>
+        <option value="128">128 positions</option>
+        <option value="256">256 positions</option>
+      </select>
+      <p id="budget-result" role="status"></p>
+    </div>
+    <p>At 16 positions the KV payload is 221,184 bytes. At 256 it is 3,538,944 bytes. The estimate assumes each counted byte crosses the memory interface once at the input bandwidth. Work that the formula leaves out includes KV writes, intermediate buffers, computation, and sampling. Cache reuse can change how many bytes reach main memory.</p>
+  </section>
+
+  <section aria-labelledby="quantization">
+    <h2 id="quantization">Quantize one group of weights</h2>
+    <p>Start with <code>[-1, -0.5, 0.1, 0.5, 1]</code>. Predict what happens to the step size and the reconstructed value of <code>0.1</code> when the final weight becomes <code>8</code>.</p>
+    <div class="formula-card">
+      Scale = largest absolute weight ÷ 127<br>
+      Code = round(weight ÷ scale)<br>
+      Reconstructed weight = code × scale
+    </div>
+    <p>Round exact halves away from zero. For an all-zero group, store zero codes and reconstruct zeros. The five FP32 values take 20 payload bytes. Five signed int8 codes and a 4-byte scale take 9 payload bytes.</p>
+    <div class="widget" id="one-vector" hidden>
+      <label><input type="checkbox" id="weight-outlier"> Change the last weight from 1 to 8</label>
+      <table>
+        <thead><tr><th scope="col">Weight</th><th scope="col">Code</th><th scope="col">Restored</th></tr></thead>
+        <tbody id="vector-rows"></tbody>
+      </table>
+      <p id="vector-errors" role="status"></p>
+    </div>
+    <noscript><p>Enable JavaScript to change the parameters and use the quiz in your browser.</p></noscript>
+  </section>
+
+  <section aria-labelledby="run">
+    <h2 id="run">Measure bandwidth on your CPU</h2>
+    <p>The calculator, quantization exercise, and quiz run in Chrome on Android. The <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0006-bandwidth-quantization/README.md">CPU measurement lab</a> uses Python and NumPy in a Windows or WSL terminal.</p>
+    <ol>
+      <li>Run the copy experiment. Enter its median bandwidth above, then calculate the two context estimates.</li>
+      <li>Compare the estimates with the CPU decode rates from Lesson 0005. Explain one reason the copy experiment can give an optimistic input for this engine.</li>
+      <li>Record the reconstructed values and maximum error before and after changing the final weight.</li>
+    </ol>
+    <details>
+      <summary>Check your explanation</summary>
+      <p>The longer context increases KV reads by a factor of 16. The dense matrix term stays fixed. A contiguous copy can move data efficiently while the teaching runner also performs FP32 dot products and attention. In the toy group, the scale grows eightfold and <code>0.1</code> reconstructs as about <code>0.126</code>, up from <code>0.102</code>.</p>
+    </details>
+  </section>
+
+  <section aria-labelledby="check">
+    <h2 id="check">Check your understanding</h2>
+    <p>Answer from memory. Retry any missed answers tomorrow.</p>
+    <div class="quiz" id="bandwidth-quiz"></div>
+  </section>
+
+  <nav class="footer-nav" aria-label="Course navigation">
+    <p><a href="0005-prefill-and-decode.html">Previous · Prompt processing and token generation</a> · <a href="../index.html">Course home</a></p>
+    <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md">Phase 2 · Memory bandwidth</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/STEPS.md">Next · Build the NumPy engine</a></p>
+  </nav>
+</article>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/bandwidth-quantization.js"></script>
+</body>
+</html>

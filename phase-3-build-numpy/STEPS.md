@@ -1,90 +1,43 @@
-# STEPS — milestones M0 to M7
+# Phase 3 milestones
 
-Each milestone: the goal, the method, the acceptance test. Run tests from `work/` with the Phase 1 model paths. Keep `LOG.md` updated with each acceptance result.
+Work from `phase-3-build-numpy/`. Use [the parity protocol](tests/README.md) for the fixed inputs, upstream build, and comparison commands. Record your observations in [LOG.md](../LOG.md).
 
-Conventions used below (match the stubs):
-- `C` — the config dict (7 keys), `w` — the weight dict from your loader.
-- All matmuls are `W @ x` with `W` stored `(out, in)`.
-- The KV cache is `[n_layers, seq_len, kv_dim]` × 2.
-- Tokenizer works on **bytes** (vocab strings are raw bytes; UTF-8 assembly is a separate concern).
+## M0 · Load the checkpoint
 
----
+Read seven little-endian signed 32-bit integers, followed by the FP32 tensors in [file order](../phase-0-foundations/02-transformer-anatomy.md#6-the-full-tensor-manifest-whats-in-the-checkpoint-file-in-order). The header is 28 bytes. The vocabulary count is positive for tied weights and negative for a separate classifier. Use its magnitude for tensor shapes.
 
-## M0 — Load the checkpoint and print the config
+Print the config and verify that Stories15M uses a tied classifier. The embeddings start at byte 28 and have shape `(32000, 288)`. Q weights have shape `(6, 288, 288)`. FFN gate weights have shape `(6, 768, 288)`. Compare the expected byte count with the file size. Include both legacy RoPE blocks in the count.
 
-**Goal:** read the 7-int header, every tensor in Phase 0 doc 02 §6 order, detect weight tying.
+## M1 · RMSNorm, SiLU, and softmax
 
-**Acceptance test:**
+Use [the math toolkit](../phase-0-foundations/03-math-toolkit.md). Compare RMSNorm on four ones with gains of two against your hand calculation. Verify that softmax gives the same result on `[1000, 1001, 999]` and `[0, 1, -1]`. Check SiLU at zero and at one against `x / (1 + exp(-x))`. SiLU at one is about 0.73106.
 
-```
-dim=288 hidden_dim=768 n_layers=6 n_heads=6 n_kv_heads=6 vocab_size=32000 seq_len=256
-shared classifier: True
-emb shape (32000, 288), wq shape (6, 288, 288), w1 shape (6, 768, 288)
-```
+## M2 · Check one projection
 
-Gotcha protection: verify the *total* floats you read equals `(file_size − 36 bytes) / 4` before you trust anything else. A mis-ordered tensor load still "works" — until M4, where it produces garbage; the byte-count check catches it now.
+In your Phase 1 `my_run.c` probe, print layer-zero `xb` after attention RMSNorm and `q` after its projection, before RoPE. Use the fixed input ID 1 at position 0. Compare with `w['wq'][0] @ xb` in Python. Print enough digits to distinguish rounding from a row or stride error.
 
-## M1 — rmsnorm, gelu, softmax
+## M3 · Add RoPE and cached attention
 
-**Method:** implement per Phase 0 doc 03 §2. These three are pure functions — test them in isolation.
+Compute the frequency for each even head coordinate `i` as `1 / 10000**(i / head_size)`. Multiply by the position to get the angle. Rotate the Q and K pairs. The pinned C runner skips the stored RoPE blocks.
 
-**Acceptance tests:**
-- `rmsnorm(np.ones(288), np.full(288, 2.0))` → verify by hand on 4 elements first.
-- `softmax([1000, 1001, 999])` → must not overflow; verify it equals softmax of `[0, 1, -1]`.
-- `gelu(0) == 0`, `gelu(1) ≈ 0.841` (compare against `0.5*1*(1+tanh(...))` by hand).
+Replay IDs `[1, 3118]` in order. At position 0, the rotation is the identity. At position 1, check a pair by hand and compare the first layer's attention residual with your C dump. Each head must score two keys at position 1, including the key it just wrote. For grouped-query attention, try a small configuration with two query heads and one KV head. Check that the two query heads read the same KV head.
 
-## M2 — One matmul, verified against run.c
+## M4 · Compare all logits
 
-**Goal:** `w['wq'][0] @ xb` must match the C engine's first-layer Q projection.
+Complete the residuals, the final norm, and the classifier. The FFN gate is `SiLU(W1 @ xb) * (W3 @ xb)`, followed by `W2`. Replay the fixed IDs in [Check B](tests/README.md#check-b-compare-full-logits-on-fixed-ids) and compare all 32,000 logits at every position. If the comparison fails, locate the first token position and inspect the Q projection, rotation, attention residual, and FFN in that order.
 
-**Method:** run `my_run.c` (Phase 1 E2 probe) on the prompt `One day`; your probe prints top-5 *logits* at the end of the prompt — for M2, extend your own probe: temporarily modify `my_run.c` to dump `x` (post-rmsnorm) and `q = wq[0] @ x` at `pos=0` to stderr (10 lines of C you can write by now). Compare element-wise.
+## M5 · Match the tokenizer
 
-**Acceptance test:** max absolute difference < 1e-4 (fp32 rounding across different summation orders — NumPy pairwise sums, C loops sequentially — a tiny mismatch is expected and educational: same math, different rounding).
+Read `tokenizer.bin`. Its four-byte maximum piece length is followed by one scored record per vocabulary entry. Start with BOS and a dummy space for a nonempty prompt. Split the input into UTF-8 code points, and map an unknown code point to fallback IDs for its bytes. Repeatedly merge the highest-scoring adjacent pair. Prefer the leftmost pair on a tie.
 
-## M3 — RoPE + attention with KV cache, one layer
+Compare exact IDs for the whitespace and Unicode prompts in [Check C](tests/README.md#check-c-compare-tokenization-and-greedy-generation). When decoding, remove one dummy space after BOS. Convert each `<0xHH>` piece into a byte and assemble UTF-8 across pieces. Check that your decoder restores the Unicode test prompt.
 
-**Goal:** implement the rotation (from the checkpoint's precomputed `rope_re`/`rope_im` tables) and the per-head attention loop with cache reads `[0..pos]`.
+## M6 · Generate and sample
 
-**Acceptance tests:**
-- RoPE at `pos=0`: rotations by angle 0 → q unchanged. At `pos=1`, verify one (even, odd) pair by hand against the table values.
-- Feed tokens `[BOS, "One"]` through one layer's attention; dump `x` after the residual add and compare against the same dump from modified `my_run.c` for the first 8 positions: max diff < 1e-3 (attention involves softmaxes; tolerance grows slightly with M2's).
+Make greedy generation match the pinned C runner's IDs on the fixed prompts. Count a total of `-n` forward steps, which include prompt processing. The logits from the last prompt ID select the first generated ID. Use zero steps on the command line to select the full context. The upstream generate loop stops when it selects BOS.
 
-**The bug you will probably hit:** off-by-one in the cache slice (`[0:pos]` vs `[0:pos+1]`) — the current token's K/V must be *included* in its own attention. Symptom: coherent-ish output that degrades on longer contexts. The acceptance test above catches it at position 1 already if you look closely at `pos=1` scores (should have exactly 2 entries, not 1).
+For a positive temperature, apply softmax after scaling the logits. In top-p sampling, keep the entry that first takes cumulative probability above the threshold. Repeat a NumPy run with `-t 0.8 --topp 0.9 -s 42` to check your seeded sampler.
 
-## M4 — Full forward pass
+## M7 · Measure
 
-**Goal:** all 6 layers + final norm + classifier. `logits = forward(token_sequence)`.
-
-**Acceptance test:** cosine similarity of your logits vs `my_run.c`'s probe at end-of-prompt > **0.999**, and the top-5 token *ids* identical. Not bit-exact: `run.c` quantizes matmul weights to int8 at load; your NumPy engine runs fp32. This is the single most instructive tolerance in the lab — you are observing, in your own outputs, doc 04's "int8 costs a little accuracy" *and* doc 05's "quantize for speed, not exactness," at once.
-
-If similarity is high but not 0.999: check gelu-vs-silu, RoPE pair order, and the FFN gate order (`gelu(w1@x) * (w3@x)` — note which matrix is inside the nonlinearity).
-
-## M5 — Tokenizer
-
-**Goal:** greedy longest-match encode + the pending-buffer decode, matching `run.c` ids exactly.
-
-**Acceptance tests:**
-- `encode("One day, a little girl named Lily")` → identical id list to a debug print from `my_run.c` (add the `-e` flag if you didn't in Phase 2 Drill 1).
-- BOS=1 prepended, EOS=2 handled.
-- Decode assembles multi-byte UTF-8 via the pending buffer: encode/decode round-trips `"héllo wörld"`.
-
-## M6 — Sampling + the generate loop
-
-**Goal:** temperature, top-p (with the crossing-entry inclusion — Phase 2 doc 03), seeded RNG; the loop from Phase 0 doc 01 §3.
-
-**Acceptance tests:**
-- Greedy (`-t 0`): first 10 generated ids match `my_run.c` greedy for ~5–15 tokens before diverging (fp32-vs-int8 again — *know why*, write it in LOG.md).
-- `-t 0.8 -p 0.9 --seed 42`: reproducible run-to-run.
-- A full 200-token story, printed with streaming decode, coherent.
-
-## M7 — Measure
-
-**Goal:** tokens/sec for your NumPy engine.
-
-**Acceptance test:** the number, plus one paragraph in LOG.md answering: why is NumPy within a small factor of C for this model (hint: dot products are memory-bound, and NumPy dispatches them to the same BLAS-optimized loops C code gets from `-O2`… measure and find out whether that's actually true on your machine — the *measured* answer is the deliverable, not the expected one). Also: prompt-length scaling (feed a 200-token prompt, watch prefill cost — near-instant; that's GEMM-shaped batch behavior in NumPy, same as doc 05 §2).
-
----
-
-## After M7
-
-You own a working engine you built. The remaining gaps vs a real engine: it's NumPy-slow to load, single-shot, and fp32-only. Phase 4 ports it to C (and adds run.c's int8 trick yourself); Phase 5 gives it GGUF + int4 + GPU. All three start from this file. Keep it.
+Record how many prompt IDs and generated IDs each run uses. Compare two prompt lengths with the same generated-token budget. The Phase 3 loop calls the model once per token during prompt processing and generation. Time the regions separately and label which includes the forward pass that produced the first generated ID. Bring these measurements and your verified FP32 engine to [Phase 4](../phase-4-port-to-c/README.md).

@@ -39,7 +39,7 @@
       <ol>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/01-what-an-llm-actually-is.md">What an LLM actually is</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/02-transformer-anatomy.md">Transformer anatomy</a> · <a href="lessons/foundations-one-attention-head.html">Worked example: follow one attention head</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/03-math-toolkit.md">Math toolkit</a></li>
+        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/03-math-toolkit.md">Math toolkit</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/03-math-toolkit.md#row-major-indexing">Row-major indexing lab</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/04-environment-setup-windows.md">Set up the local tools</a></li>
       </ol>
     </section>
@@ -49,8 +49,8 @@
       <p>Run TinyStories, read the engine function by function, and add probes you can reuse in Phase 3.</p>
       <ol>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/01-first-run.md">First run and benchmark</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/02-guided-tour-of-run-c.md">Guided tour of run.c</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/03-exercises.md">Engine exercises</a></li>
+        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/02-guided-tour-of-run-c.md#unit-11--checkpoint-and-buffer-lifetimes">Units 1.1–1.2 · Checkpoint and generation loop</a></li>
+        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/03-exercises.md#unit-13--capture-a-reusable-probe">Unit 1.3 · Logits probe and engine exercises</a></li>
       </ol>
     </section>
 
@@ -61,8 +61,9 @@
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Tokenization</a> · <a href="lessons/0002-the-tokenizer.html">Lesson 0002</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/02-kv-cache.md">The KV cache</a> · <a href="lessons/0004-the-kv-cache.html">Lesson 0004</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/03-sampling.md">Sampling</a> · <a href="lessons/0003-softmax-and-sampling.html">Lesson 0003</a></li>
+        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md#2-decode-vs-prefill-the-two-regimes">Prompt processing and token generation</a> · <a href="lessons/0005-prefill-and-decode.html">Lesson 0005</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/04-quantization.md">Quantization</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md">Memory bandwidth</a></li>
+        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md">Memory bandwidth</a> · <a href="lessons/0006-bandwidth-and-quantization.html">Lesson 0006</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/06-batching.md">Batching and serving</a></li>
         <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/07-moe-and-speculative.md">Mixture of experts and speculative decoding</a></li>
       </ol>
@@ -131,6 +132,20 @@
         <h3>The KV cache</h3>
         <p>Trace cached attention, calculate the memory cost, and see how requests share a prefix.</p>
         <p><a class="more" href="lessons/0004-the-kv-cache.html">Open Lesson 0004</a> · <a class="more" href="lessons/foundations-one-attention-head.html">Review one attention head</a></p>
+      </section>
+
+      <section class="home-card">
+        <p class="tag">Lesson 0005 · Core concepts</p>
+        <h3>Prompt processing and token generation</h3>
+        <p>Predict when the first token appears, then time two prompt lengths with the same output budget.</p>
+        <p><a class="more" href="lessons/0005-prefill-and-decode.html">Open Lesson 0005</a></p>
+      </section>
+
+      <section class="home-card">
+        <p class="tag">Lesson 0006 · Core concepts</p>
+        <h3>Bandwidth and one-vector quantization</h3>
+        <p>Count the bytes for a decode step and measure the error of one int8 group.</p>
+        <p><a class="more" href="lessons/0006-bandwidth-and-quantization.html">Open Lesson 0006</a></p>
       </section>
     </div>
   </section>

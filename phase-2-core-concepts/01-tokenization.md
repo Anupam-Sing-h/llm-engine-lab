@@ -41,6 +41,6 @@ Two engine-level consequences:
 
 ## 5. The checklist you'll carry into Phase 3
 
-The Phase 3 NumPy encoder picks the longest matching prefix at each byte position. In the hand exercise, it takes `ab` first and leaves `ab | c`. The C merge loop picks the higher-scoring `bc` first and leaves `a | bc`. Both encodings spell the same text. [Read the NumPy encoder](../phase-3-build-numpy/reference/nano_engine.py).
+Both reference encoders choose the higher-scoring `bc` first. The final pieces are `a | bc`. [Read the NumPy encoder](../phase-3-build-numpy/reference/nano_engine.py).
 
-When you implement the NumPy exercise, check that it prepends BOS once, advances past every match, and terminates when it encounters a byte it cannot match. It skips unmatched bytes, so include one in a test to see where text can be lost. For the byte-level BPE lab, check the stronger condition that decoding restores every input byte.
+When you implement the NumPy encoder, check exact IDs for leading spaces and Unicode. Use a character absent from the vocabulary to trigger byte fallback, then check that decoding recovers the UTF-8 text. See the [Phase 3 tokenizer fixtures](../phase-3-build-numpy/tests/README.md#check-c-compare-tokenization-and-greedy-generation).

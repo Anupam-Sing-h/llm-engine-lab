@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Measure prompt processing, time to first token, and token generation with the pinned Stories15M CPU runner.">
+  <title>Lesson 0005 · Prompt processing and token generation</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <link rel="stylesheet" href="../assets/prefill-decode.css">
+</head>
+<body>
+<article class="lesson">
+  <header>
+    <p class="eyebrow">Lesson 0005 · Unit 2.4 · 30–45 minutes</p>
+    <h1>Why does a longer prompt delay the first token?</h1>
+    <p class="lede">Keep an eight-token reply budget. Predict what a longer prompt changes before the first output and between later outputs.</p>
+  </header>
+  <nav aria-label="On this page">
+    <a href="#timeline">Timing diagram</a> · <a href="#cpu-lab">CPU lab</a> · <a href="#check">Check your understanding</a>
+  </nav>
+
+  <section aria-labelledby="recall">
+    <h2 id="recall">Before you start</h2>
+    <p>Recall how the sampler and the key/value (KV) cache connect two forward passes. Retry any missed answers tomorrow.</p>
+    <div class="quiz" id="timing-warmup"></div>
+    <noscript><p>The quizzes and diagram controls need JavaScript. The diagram shows the short example by default, and the CPU lab runs independently.</p></noscript>
+  </section>
+
+  <section aria-labelledby="timeline">
+    <h2 id="timeline">Follow the first output</h2>
+    <p>A <strong>forward pass</strong> reads an input token at one position and returns scores for the next token. During <strong>prefill</strong>, the pinned runner steps through the prompt IDs and fills the KV cache. The scores from the last prompt position select the first new ID. During <strong>decode</strong>, the runner feeds that ID back in to choose the second, and repeats.</p>
+    <p>A prompt with <var>P</var> token IDs includes the beginning-of-sequence marker (BOS). A completed run with <var>G</var> generated IDs emits its first new piece after <var>P</var> forward passes and uses <var>G</var> − 1 more forward passes for the later pieces.</p>
+
+    <figure class="figure timing-figure" aria-labelledby="timing-caption">
+      <div class="widget-actions" id="timing-presets" role="group" aria-label="Prompt length" hidden>
+        <button type="button" aria-pressed="true" aria-controls="timing-steps timing-counts" data-prompt="short">Short prompt</button>
+        <button type="button" class="ghost" aria-pressed="false" aria-controls="timing-steps timing-counts" data-prompt="long">Long prompt</button>
+      </div>
+      <ol class="timing-steps" id="timing-steps" aria-label="Events in order">
+        <li><strong>Model setup</strong><span>Map weights and initialize the tokenizer once per process.</span></li>
+        <li><strong>Tokenize</strong><span>Encode <span data-timing-field="prompt">“Once”</span> into <span data-timing-field="count">2</span> IDs with BOS.</span></li>
+        <li><strong>Prefill</strong><span>Forward each prompt ID. Read the last logits at position <span data-timing-field="last">1</span>.</span></li>
+        <li><strong>First output</strong><span>Select ID <span data-timing-field="first">2501</span> and flush its text piece.</span></li>
+        <li><strong>Decode</strong><span>Feed generated IDs back in. Emit the remaining 7 pieces.</span></li>
+      </ol>
+      <div class="timing-spans">
+        <p class="timing-ttft"><strong>Warm TTFT</strong> · request start through first flush</p>
+        <p class="timing-prefill"><strong>Prefill time</strong> · prompt forwards only</p>
+        <p class="timing-decode"><strong>Decode time</strong> · first flush through last flush</p>
+      </div>
+      <p id="timing-counts" role="status">2 prompt forwards + 7 decode forwards = 9 forwards for 8 new IDs.</p>
+      <figcaption class="caption" id="timing-caption">Timing boundaries in the CPU lab. Block widths are schematic.</figcaption>
+    </figure>
+
+    <p><strong>Time to first token (TTFT)</strong> measures the wait from the start of a request until the first generated piece is available to the reader. Here the request starts before tokenization and the wait ends when the runner flushes the first generated piece to stdout. The first generated token comes from the last prefill forward. Isolated prefill time ends when those logits are ready. Sampling and flushing the first piece are part of TTFT, and the timed decode interval starts at that flush.</p>
+    <p>The first request runs after model initialization. Initialization maps the checkpoint into virtual memory and allocates runtime buffers. The OS can bring file pages into memory when a forward pass first reads them. A first request can pay that cost even when mapping finished quickly, and existing OS file-cache state can change the cost. A warm request uses the same initialized process and starts again at position zero, building its own KV history.</p>
+    <p class="cite"><a href="https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L727-L779">Pinned llama2.c generation loop</a></p>
+  </section>
+
+  <section aria-labelledby="cpu-lab">
+    <h2 id="cpu-lab">Measure two prompt lengths on CPU</h2>
+    <p>Use the diagram, prediction exercise, and quizzes in Chrome on Android. Measuring the actual Stories15M runner requires a terminal with a C toolchain and the model files.</p>
+    <p>Run the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0005-prefill-decode/README.md">Stories15M timing lab</a>. It builds against the pinned C source and reports prompt length, generated count, first-request timings, and repeated warm-request timings. Setup takes the FP32 model and tokenizer from Phase 1.</p>
+    <ol>
+      <li>Predict which warm median will change more when going from the short prompt to the long prompt, TTFT or decode duration. Explain your prediction using the number of forward passes and how many keys each new query can see.</li>
+      <li>Run both prompts at temperature zero with <var>G</var> = 8. Confirm the actual <var>P</var> from the tokenizer and the actual <var>G</var> from generated IDs. Prompt echo and stop IDs contribute zero to the generated count.</li>
+      <li>Record model initialization time and the first request separately. For each prompt, record the warm run count, median, and minimum–maximum for prefill, TTFT, and decode. Compare the separate prefill and decode rates.</li>
+      <li>Plot your two prefill rates side by side, then do the same for the two decode rates. If a difference is comparable to the spread, repeat the experiment before drawing a speed conclusion.</li>
+    </ol>
+    <div class="formula-card">
+      <strong>Prefill rate</strong> · <var>P</var> ÷ prefill seconds<br>
+      <strong>Decode rate</strong> · (<var>G</var> − 1) ÷ decode seconds
+    </div>
+    <details>
+      <summary>Check the forward counts and explain the timing</summary>
+      <p>The short and long examples start with 2 and 37 prompt IDs, including BOS. They need 9 and 44 forward passes to emit 8 new IDs. Both execute seven decode passes. The first of those sees 3 keys in the short example and 38 in the long example, including its own position. Expect more prefill work and usually a longer TTFT with a longer prompt. Later decode steps can also take longer as their attention scans more cached positions. Wall-clock changes depend on the model, hardware, and measurement spread.</p>
+      <p>The Stories15M context has room for 256 input positions. For this runner, check <var>P</var> + <var>G</var> − 1 ≤ 256. The final emitted token's embedding would be read on a subsequent forward pass if generation continued. With a single emitted token the post-first decode interval is empty, so use at least two new tokens when measuring a decode rate.</p>
+    </details>
+    <p>After your run, compare your counts and timing boundaries with the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0005-prefill-decode/RESULTS.md#warm-requests">measured Stories15M example</a>.</p>
+    <p>The teaching runner processes one prompt position per call to <code>forward</code>. Engines with batched prefill can process multiple prompt positions together and reuse model weights across that work. Use the measured rates to explain this runner's behavior.</p>
+  </section>
+
+  <section aria-labelledby="check">
+    <h2 id="check">Check your understanding</h2>
+    <p>Answer without the diagram. Retry any missed answers tomorrow.</p>
+    <div class="quiz" id="timing-quiz"></div>
+  </section>
+
+  <nav class="footer-nav" aria-label="Course navigation">
+    <p><a href="0004-the-kv-cache.html">Previous · The KV cache</a> · <a href="../index.html">Course home</a></p>
+    <p><a href="0006-bandwidth-and-quantization.html">Next · Estimate decode speed and quantize one vector</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md">Phase 2 · Memory bandwidth</a></p>
+  </nav>
+</article>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/prefill-decode.js"></script>
+</body>
+</html>

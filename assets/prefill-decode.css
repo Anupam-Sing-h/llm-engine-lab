@@ -1,0 +1,92 @@
+.timing-figure [hidden] {
+  display: none;
+}
+
+.timing-steps,
+.timing-spans {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.45rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.timing-steps {
+  margin: 0.8rem 0 0.45rem;
+  padding: 0;
+  list-style: none;
+}
+
+.timing-steps li {
+  position: relative;
+  padding: 0.6rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.timing-steps li:first-child {
+  background: var(--card);
+}
+
+.timing-steps li:nth-child(4) {
+  border-color: var(--accent);
+}
+
+.timing-steps strong {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--accent-2);
+}
+
+.timing-steps li:nth-child(4) strong {
+  color: var(--accent);
+}
+
+.timing-spans p {
+  margin: 0;
+  padding: 0.3rem 0.55rem;
+  border-top: 2px solid var(--accent-2);
+  background: var(--card);
+}
+
+.timing-spans .timing-ttft {
+  grid-column: 2 / 5;
+  grid-row: 2;
+  border-color: var(--accent);
+}
+
+.timing-prefill {
+  grid-column: 3;
+}
+
+.timing-decode {
+  grid-column: 5;
+}
+
+#timing-counts {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+@media (max-width: 650px) {
+  .timing-steps, .timing-spans {
+    grid-template-columns: 1fr;
+  }
+
+  .timing-steps li {
+    border-left-width: 3px;
+  }
+
+  .timing-spans p, .timing-spans .timing-ttft {
+    grid-column: auto;
+    grid-row: auto;
+    border-top: 0;
+    border-left: 2px solid var(--accent-2);
+  }
+
+  .timing-spans .timing-ttft {
+    border-left-color: var(--accent);
+  }
+}

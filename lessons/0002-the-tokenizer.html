@@ -203,7 +203,7 @@
   <p>The safe implementation does <strong>not</strong> concatenate everything and then parse the whole string. It inserts each trusted marker directly, tokenizes the system message with special-token parsing disabled, inserts the next trusted marker, tokenizes the user message with parsing disabled, and so on. That way marker-like user text stays ordinary. The template is model-specific metadata; in GGUF you will find keys such as <code>tokenizer.chat_template</code>. A “the model ignores my system prompt” bug is often a template/tokenizer mismatch, not a reasoning failure.</p>
 
   <h2>8 · Connect this to the engine you will read</h2>
-  <p>Follow one token through Karpathy's C engine. Search for these function names in the <a href="https://github.com/karpathy/llama2.c/blob/master/run.c">upstream run.c source</a>.</p>
+  <p>Follow one token through Karpathy's C engine. Search for these function names in the <a href="https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c">pinned run.c source</a>.</p>
   <table>
     <tr><th>Function / data</th><th>What it does</th><th>Lesson 0002 connection</th></tr>
     <tr><td><code>build_tokenizer</code></td><td>Reads one integer for the maximum token length, then a score, length, and bytes for each entry</td><td>The model supplies the vocabulary size</td></tr>
@@ -211,7 +211,7 @@
     <tr><td><code>encode</code></td><td>Looks up each code point, falls back to byte IDs, then repeatedly merges the eligible adjacent pair with the highest stored score</td><td>The playground expresses merge priority as a rank. Here the merged entry's score determines priority.</td></tr>
     <tr><td><code>decode</code></td><td>Returns the piece for one ID, converting a byte label such as <code>&lt;0xF0&gt;</code> to its raw byte</td><td>One piece can contain only part of a UTF-8 character</td></tr>
   </table>
-  <p>The <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py">Phase 3 NumPy reference</a> uses a simpler encoder. At each byte position it takes the longest matching vocabulary prefix. Its IDs can differ from those of the C engine even with the same vocabulary.</p>
+  <p>The <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/reference/nano_engine.py">Phase 3 NumPy reference</a> uses the same Stories15M vocabulary, scored merges, and byte fallback as the pinned C engine. Predict how the teaching tokenizer and Stories15M will handle two leading spaces in <code>"  One day"</code>. Then run the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0002-tokenizer/README.md#compare-with-stories15m">side-by-side comparison</a>.</p>
 
   <h3 id="prefix-reuse">Which prompt tokens can the engine reuse?</h3>
   <div class="widget" id="prefix-lab"></div>

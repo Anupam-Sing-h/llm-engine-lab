@@ -20,6 +20,8 @@ Curated, verified sources. Knowledge for lessons is drawn from here, not from my
   A second full BPE implementation with the `hug/pug/pun/bun` worked example. Use for: a beginner-friendly cross-check after building the lab tokenizer.
 - [Repo: karpathy/llama2.c](https://github.com/karpathy/llama2.c)
   ~700 lines of C: a complete inference engine — loader, tokenizer, forward pass, sampler. Use for: the Phase 1 read-first subject and Phase 3/4 build reference. The README is itself a lesson.
+- [Pinned FP32 generation loop](https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c#L727-L779)
+  Lesson 0005 source checked on 3 December 2026. The loop calls `forward` once per position, takes the next prompt ID while the prompt continues, and samples from the last prompt position onward. The timing lab uses the pinned runner functions with separate timestamps for setup, prompt processing, the first emitted token, and subsequent decode.
 - [Video series: "But what is a GPT?" and the attention chapters — 3Blue1Brown](https://www.youtube.com/watch?v=wjZofJX0v4M)
   Visual intuition for tokens, embeddings, attention. Use for: geometric intuition when a lesson's algebra doesn't click. Start with the GPT chapter; the attention chapters pair with Phase 0 doc 02.
 - [Repo: ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)

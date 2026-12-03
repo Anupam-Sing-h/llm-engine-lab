@@ -4,6 +4,8 @@ The technology that makes local inference real. A 26B-parameter model on your 16
 
 ## 1. The basic move
 
+Use [Lesson 0006](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0006-bandwidth-and-quantization.html#quantization) to test one signed int8 group. The [CPU exercise](../labs/0006-bandwidth-quantization/README.md) reconstructs five weights and reports their error before and after changing one magnitude.
+
 A dot product needs the weight's *relative* magnitude, not its full float precision. So: pick a range, map floats into it:
 
 ```
@@ -12,7 +14,7 @@ scale = absmax / 127            (symmetric int8)
 q[i]  = round(x[i] / scale)     (−127..127, one byte each)
 ```
 
-Dequantize on the fly during matmul: `sum += q[i] × x[i]`, multiply by `scale` per group. You read exactly this in `run.c`'s `quantize`/`matmul` pair, including the integer accumulator — int8 math also *executes* faster on modern CPUs (SIMD lanes), a bonus on top of the 4× traffic cut.
+Dequantize on the fly during matmul: `sum += q[i] × x[i]`, multiply by `scale` per group. In `runq.c`, both the input activations and weights have int8 values and group scales. The inner loop accumulates integer products, then multiplies each group's sum by both scales.
 
 ## 2. Why groups (the `GS=32` question from Phase 1)
 
@@ -20,7 +22,7 @@ One scale per whole tensor fails: weight distributions have **outliers** — a f
 
 This is the whole modern story of quantization, in three acts:
 
-1. **int8 per-group** (`run.c`, Q8_0): ~4× smaller than fp32, near-negligible loss, the honest default.
+1. **int8 per-group.** `runq.c` stores int8 values with FP32 group scales. GGUF Q8_0 stores 32 int8 values with an FP16 scale.
 2. **int4 per-group** (Q4_0 lineage): ~8× smaller; small but *visible* loss at naive scales; usable for big models.
 3. **int4 with smarter scales** (Q4_K, IQ4): the "K" quants reorganize the block — super-blocks of 256 with their own learned/subsampled scales, scale-and-shift terms — squeezing int4's error down to near int8 quality. The **I-quants** (IQ4_XS, IQ3_XXS...) push further with importance-weighted rounding, which is how the community produced the ~6–9 GB Inkling 2 Mini builds you asked about: quantize harder, measure perplexity, stop before quality falls off the cliff.
 
@@ -53,7 +55,7 @@ LLM weights are famously *not* uniformly distributed: most are tiny, a few are l
 
 ## 6. Measure-it drills
 
-**Drill 1 — you already ran it.** `run.c` quantizes at load; your Phase 1 speed numbers were int8 numbers. Rebuild `my_run.c` with quantization disabled (skip the `quantize` calls, use a plain fp32 matmul), re-measure. Two numbers in LOG.md: fp32 tok/s vs int8 tok/s, and your explanation of the ratio (expect ~1.5–3×, not the naive 4× — the fp32 embedding read and cache traffic don't shrink).
+**Drill 1 · Compare FP32 and int8.** Keep the Phase 1 FP32 measurement from `run.c`. For the int8 comparison, build `runq.c` and export its matching int8 checkpoint from the same model weights. Record artifact sizes, compiler flags, prompt, and throughput for both runs in LOG.md. Explain how the scales, classifier traffic, and FP32 cache affect the result.
 
 **Drill 2 — quality, with your own eyes.** In a real engine, run a small model (1–3B) at Q8_0 and at Q4_K_M on the same 10 prompts, same seed/temperature. Note where you can see a difference (usually: rare-token factual precision, longer chains of reasoning). This calibrates your expectations for Q2/Q3.
 

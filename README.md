@@ -29,19 +29,11 @@ This folder is both a **syllabus** and a **classroom**:
 
 A 4 GB VRAM ceiling is a feature for this curriculum. It forces you to understand memory, which is where 90% of inference engineering actually lives.
 
-## Structure
+## Study or build the course
 
-| Phase | Folder | Goal | Est. time |
-| --- | --- | --- | --- |
-| 0 — Foundations | `phase-0-foundations/` | What an LLM is, transformer anatomy, the math toolkit, environment setup | 1 week |
-| 1 — Read llama2.c | `phase-1-read-llama2c/` | Guided tour of a complete engine, plus graded exercises | 1–2 weeks |
-| 2 — Core concepts | `phase-2-core-concepts/` | Tokenization, KV cache, sampling, quantization, bandwidth, MoE | 2 weeks |
-| 3 — Build (NumPy) | `phase-3-build-numpy/` | Rebuild the engine in pure NumPy, milestone by milestone | 1–2 weeks |
-| 4 — Port to C | `phase-4-port-to-c/` | Same engine in C, benchmarked against NumPy and llama2.c | 1 week |
-| 5 — Real features | `phase-5-real-features/` | GGUF format, int4 quantization, GPU offload | 2 weeks |
-| 6 — Contribute | `phase-6-contribute/` | Build llama.cpp from source, land a first PR; MLX for the M2 | ongoing |
+For the recommended order, study-hour estimates, labs, and phase exit exercises, start with the [inference engine roadmap](ROADMAP.md). It covers the first Stories15M run, NumPy and C implementations, quantization, local hardware benchmarks, modern model architectures, and a contribution project.
 
-Start at `phase-0-foundations/README.md`. The full plan with exit criteria per phase is in [ROADMAP.md](ROADMAP.md).
+To develop the materials with 6.2 Sol, use the [assignment ledger](SOL-HANDOFF.md#assignment-ledger) to find the next unit. Record your own exercise results in [the lab log](LOG.md).
 
 ## Rules of the lab
 
@@ -49,7 +41,7 @@ Start at `phase-0-foundations/README.md`. The full plan with exit criteria per p
 2. **Verify everything on real hardware.** A concept you haven't measured (tokens/sec, cache size, quality loss) is a concept you don't own yet.
 3. **Keep a log.** [LOG.md](LOG.md) is a template. After each session, write what you learned and what confused you. Confusion written down becomes tomorrow's agenda.
 4. **Reference code is a last resort.** Phase 3 ships a complete reference engine (`reference/nano_engine.py`) and a stub file (`work/engine_stubs.py`). Attempt each milestone from the stub; open the reference only to compare, the way you'd check an answer key.
-5. **Nothing here needs the internet after setup.** Model weights are downloaded once (a 15M-parameter model, ~60 MB) and everything runs locally.
+5. **Keep a local copy of the teaching artifacts.** The Stories15M core runs offline after setup. Later runtime comparisons and release investigations use additional downloads and upstream documentation.
 
 ## What you will be able to do at the end
 
