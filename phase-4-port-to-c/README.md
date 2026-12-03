@@ -8,7 +8,7 @@ Same engine, new language. Goals: prove your understanding transfers to the meta
 
 Port in this order; each step compiles and runs before the next:
 
-1. **M1 — Loader.** `fopen`/`fread` the header, a `weights` struct with pointers into one `malloc`'d block (or per-tensor mallocs — simpler, match run.c). Config printed and checked against Phase 3 Check A.
+1. **M1 — Loader.** Read the legacy FP32 header and load the tensors into one allocation. Check the config, tensor offsets, and classifier tying against Phase 3 Check A.
 2. **M2 — Elementwise helpers.** `rmsnorm`, `softmax`, `silu` — pure float loops. Any C textbook refresh needed, do it now, not later.
 3. **M3 — Forward.** Port layer by layer. Keep the *exact* buffer structure of your Python engine (`x`, `xb`, `q`, caches, ...). Indexing by hand (`wq[l]` at stride `dim*dim`) is the whole difficulty; be systematic: `W[l][i][j]` = `wq + l*dim*dim + i*dim + j`.
 4. **M4 — Generate loop, greedy first.** Same prompt as Phase 3's Check C.
@@ -21,7 +21,22 @@ WSL:
 ```bash
 gcc -O2 -o nano nano.c -lm        # then later: -O3 -march=native, measure both
 ```
-Native MSVC: `cl /O2 nano.c`. Same C either way — that's part of the exercise.
+Native MSVC: `cl /std:c11 /O2 nano.c`.
+
+## Unit 4.1. Check the FP32 checkpoint loader
+
+Build `nano.c` from this directory. With NumPy installed, run the loader and compare its output with Phase 3. Use the checkpoint from the [Phase 0 setup](../phase-0-foundations/04-environment-setup-windows.md).
+
+```bash
+./nano "$HOME/models/stories15M.bin"
+python3 tests/verify_loader.py ./nano --model "$HOME/models/stories15M.bin"
+```
+
+On Windows, use `./nano.exe` and `py -3` from PowerShell with the path to your checkpoint.
+
+Expect `header_bytes 28`, `config 288 768 6 6 6 32000 256`, and `classifier tied`. Each tensor row gives its byte offset, float count, and the first and last FP32 bit patterns in hexadecimal. `emb` and `wcls` both start at byte 28 in Stories15M. The last two stored tensors hold the legacy RoPE tables.
+
+The regression check compares all tensor rows with the NumPy reference. It also uses small tied and untied checkpoints with grouped KV heads and checks that the loader rejects truncated headers, truncated payloads, trailing bytes, and invalid dimensions. Omit `--model` to run just the small fixtures.
 
 ## Acceptance
 
