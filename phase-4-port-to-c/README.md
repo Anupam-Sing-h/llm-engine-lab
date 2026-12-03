@@ -64,6 +64,30 @@ OPENBLAS_NUM_THREADS=1 python3 tests/verify_generation.py --nano ./nano --model 
 
 `--encode` prints prompt IDs including BOS. `--ids` prints the sampled IDs after the prompt. `-n` includes the steps used to process the prompt, and `-n 0` uses the full context. Use `-t 0` for greedy decoding or set `-t`, `--topp`, and `-s` to repeat a sampled run with the same C build. The comparison checks exact prompt IDs, greedy continuations, and repeatable sampling. Without `--upstream-probe`, it compares with NumPy.
 
+## Unit 4.3. Profile FP32 and compare grouped int8
+
+Profile a separate GCC build. The `-fno-inline` flag lets `gprof` attribute the dot products to their callers. Time the release builds separately.
+
+```bash
+gcc -std=c11 -O3 -march=native -ffp-contract=off -pg -fno-inline -o nano-profile nano.c -lm
+./nano-profile -m "$STORIES15M" -z "$LLAMA2C/tokenizer.bin" -p 'Once' -n 97 -t 0 --ids
+gprof ./nano-profile gmon.out
+```
+
+Use `--int8` to pack the projections and classifier from the same FP32 checkpoint at load time. Each row uses groups of 32 signed values and one FP32 scale per group. For each group, the engine accumulates products in an `int32_t`, applies both scales, and adds the result to the FP32 output. The embedding lookup, normalization weights, and KV cache use FP32.
+
+```bash
+gcc -std=c11 -O3 -march=native -ffp-contract=off -o nano nano.c -lm
+gcc -std=c11 -O3 -march=native -ffp-contract=off -o check-int8 tests/check_int8.c -lm
+./check-int8
+./nano --int8 -m "$STORIES15M" -z "$LLAMA2C/tokenizer.bin" -p 'Once' -n 97 -t 0
+./nano --int8 "$STORIES15M" replay int8-logits.f32 1 9038
+OPENBLAS_NUM_THREADS=1 python3 tests/verify_int8.py --nano ./nano --model "$STORIES15M" \
+  --tokenizer "$LLAMA2C/tokenizer.bin"
+```
+
+The reference check replays the same FP32 token prefix through both modes so a changed token cannot affect later logit comparisons. See the [Phase 4 measurements](../LOG.md#phase-4--c-engine) for the workload, the FP32 experiment, and the int8 results.
+
 ## Acceptance
 
 1. **Check FP32 parity.** Replay the fixed IDs through your C port and compare all logits with your NumPy engine and pinned upstream C. Compare the greedy ID streams on the same prompts. For an argmax difference, record the first changed token, the leading logit gap, and the first differing stage. [Phase 3 protocol](../phase-3-build-numpy/tests/README.md)
