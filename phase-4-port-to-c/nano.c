@@ -27,7 +27,7 @@
 #endif
 #endif
 
-enum { HEADER_BYTES = 28, FP32_BYTES = 4, BOS = 1 };
+enum { HEADER_BYTES = 28, FP32_BYTES = 4, BOS = 1, INT8_GROUP_SIZE = 32 };
 
 typedef struct {
     int32_t dim, hidden_dim, n_layers, n_heads, n_kv_heads;
@@ -41,14 +41,21 @@ typedef enum {
 } Weight;
 
 typedef struct {
+    float scale;
+    int8_t values[INT8_GROUP_SIZE];
+} Int8Group;
+
+typedef struct {
     const char *name;
     size_t count;
     const float *values;
+    const Int8Group *groups;
 } Tensor;
 
 typedef struct {
     Config config;
     float *payload;
+    Int8Group *int8_weights;
     Tensor weights[TENSOR_COUNT];
 } Checkpoint;
 
@@ -59,6 +66,7 @@ typedef struct {
 
 typedef struct {
     float *storage;
+    Int8Group *int8_input;
     float *x, *normalized, *projected, *query, *scores;
     float *gate, *up, *rotation, *logits;
     float *keys, *values;
@@ -219,8 +227,135 @@ static const char *read_checkpoint(FILE *file, Checkpoint *checkpoint)
     return NULL;
 }
 
-static int allocate_run_state(RunState *state, const Config *config)
+static size_t int8_group_count(size_t width)
 {
+    return 1 + (width - 1) / INT8_GROUP_SIZE;
+}
+
+static int quantize_group(Int8Group *group, const float *values, size_t count)
+{
+    float max_abs = 0.0f;
+    for (size_t i = 0; i < count; ++i) {
+        float magnitude = fabsf(values[i]);
+        if (!isfinite(magnitude)) {
+            return 0;
+        }
+        if (magnitude > max_abs) {
+            max_abs = magnitude;
+        }
+    }
+
+    memset(group->values, 0, sizeof(group->values));
+    group->scale = 0.0f;
+    if (max_abs == 0.0f) {
+        return 1;
+    }
+    float scale = max_abs / 127.0f;
+    if (scale < FLT_TRUE_MIN) {
+        scale = FLT_TRUE_MIN;
+    }
+    group->scale = scale;
+    for (size_t i = 0; i < count; ++i) {
+        int rounded = (int)roundf(values[i] / scale);
+        if (rounded > 127) {
+            rounded = 127;
+        } else if (rounded < -127) {
+            rounded = -127;
+        }
+        group->values[i] = (int8_t)rounded;
+    }
+    return 1;
+}
+
+static int quantize_row(Int8Group *groups, const float *values, size_t width)
+{
+    for (size_t col = 0; col < width; col += INT8_GROUP_SIZE) {
+        size_t count = width - col;
+        if (count > INT8_GROUP_SIZE) {
+            count = INT8_GROUP_SIZE;
+        }
+        if (!quantize_group(groups++, values + col, count)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static const char *pack_checkpoint(Checkpoint *checkpoint)
+{
+    size_t dim = (size_t)checkpoint->config.dim;
+    const size_t widths[TENSOR_COUNT] = {
+        [WQ] = dim, [WK] = dim, [WV] = dim, [WO] = dim,
+        [W1] = dim, [W2] = (size_t)checkpoint->config.hidden_dim,
+        [W3] = dim, [WCLS] = dim,
+    };
+    size_t total_groups = 0, retained_count = 0;
+    for (size_t i = 0; i < TENSOR_COUNT; ++i) {
+        size_t width = widths[i], count = checkpoint->weights[i].count;
+        if (width != 0) {
+            size_t row_groups = int8_group_count(width);
+            size_t rows = count / width;
+            if (rows > (SIZE_MAX / sizeof(Int8Group) - total_groups) / row_groups) {
+                return "grouped int8 tensor sizes exceed addressable memory";
+            }
+            total_groups += rows * row_groups;
+        } else if (i != ROPE_RE && i != ROPE_IM) {
+            retained_count += count;
+        }
+    }
+
+    Int8Group *packed = malloc(total_groups * sizeof(*packed));
+    float *retained = malloc(retained_count * sizeof(*retained));
+    if (packed == NULL || retained == NULL) {
+        free(packed);
+        free(retained);
+        return "could not allocate grouped int8 weights";
+    }
+
+    Tensor tensors[TENSOR_COUNT];
+    memcpy(tensors, checkpoint->weights, sizeof(tensors));
+    Int8Group *group_cursor = packed;
+    float *float_cursor = retained;
+    for (size_t i = 0; i < TENSOR_COUNT; ++i) {
+        Tensor *tensor = &tensors[i];
+        size_t width = widths[i];
+        if (width != 0) {
+            tensor->groups = group_cursor;
+            size_t row_groups = int8_group_count(width);
+            for (size_t row = 0; row < tensor->count; row += width) {
+                if (!quantize_row(group_cursor, tensor->values + row, width)) {
+                    free(packed);
+                    free(retained);
+                    return "non-finite weights in grouped int8 projection";
+                }
+                group_cursor += row_groups;
+            }
+            tensor->values = NULL;
+        } else if (i == ROPE_RE || i == ROPE_IM) {
+            tensor->values = NULL;
+        } else {
+            memcpy(float_cursor, tensor->values, tensor->count * sizeof(float));
+            tensor->values = float_cursor;
+            float_cursor += tensor->count;
+        }
+    }
+
+    free(checkpoint->payload);
+    checkpoint->payload = retained;
+    checkpoint->int8_weights = packed;
+    memcpy(checkpoint->weights, tensors, sizeof(tensors));
+    return NULL;
+}
+
+static void free_run_state(RunState *state)
+{
+    free(state->int8_input);
+    free(state->storage);
+}
+
+static int allocate_run_state(RunState *state, const Checkpoint *checkpoint)
+{
+    const Config *config = &checkpoint->config;
     size_t dim = (size_t)config->dim;
     size_t head_size = dim / (size_t)config->n_heads;
     size_t kv_dim = head_size * (size_t)config->n_kv_heads;
@@ -253,6 +388,15 @@ static int allocate_run_state(RunState *state, const Config *config)
     if (state->storage == NULL) {
         return 0;
     }
+    if (checkpoint->int8_weights != NULL) {
+        size_t hidden = (size_t)config->hidden_dim;
+        size_t groups = int8_group_count(hidden > dim ? hidden : dim);
+        state->int8_input = malloc(groups * sizeof(*state->int8_input));
+        if (state->int8_input == NULL) {
+            free_run_state(state);
+            return 0;
+        }
+    }
     float *cursor = state->storage;
     for (size_t i = 0; i < buffer_count; ++i) {
         *buffers[i].destination = cursor;
@@ -274,6 +418,41 @@ static void matvec(float *out, const float *weights, const float *in, size_t row
 {
     for (size_t row = 0; row < rows; ++row) {
         out[row] = dot_product(weights + row * cols, in, cols);
+    }
+}
+
+static void matvec_int8(float *out, const Int8Group *weights, const Int8Group *input,
+                        size_t rows, size_t groups)
+{
+    for (size_t row = 0; row < rows; ++row) {
+        float sum = 0.0f;
+        for (size_t group = 0; group < groups; ++group) {
+            const Int8Group *weight_group = weights + row * groups + group;
+            const Int8Group *input_group = input + group;
+            int32_t dot = 0;
+            for (size_t i = 0; i < INT8_GROUP_SIZE; ++i) {
+                dot += (int32_t)weight_group->values[i] * (int32_t)input_group->values[i];
+            }
+            sum += (float)((double)dot * weight_group->scale * input_group->scale);
+        }
+        out[row] = sum;
+    }
+}
+
+static int prepare_projection_input(RunState *state, const float *in, size_t cols)
+{
+    return state->int8_input == NULL || quantize_row(state->int8_input, in, cols);
+}
+
+static void project(float *out, const Tensor *weights, const float *in, const RunState *state,
+                    size_t layer, size_t rows, size_t cols)
+{
+    size_t first_row = layer * rows;
+    if (state->int8_input == NULL) {
+        matvec(out, weights->values + first_row * cols, in, rows, cols);
+    } else {
+        size_t groups = int8_group_count(cols);
+        matvec_int8(out, weights->groups + first_row * groups, state->int8_input, rows, groups);
     }
 }
 
@@ -390,32 +569,47 @@ static const float *forward(const Checkpoint *checkpoint, RunState *state, uint3
         float *value = values + pos * kv_dim;
 
         rmsnorm(normalized, x, w[RMS_ATT].values + layer * dim, dim);
-        matvec(state->query, w[WQ].values + layer * dim * dim, normalized, dim, dim);
-        matvec(key, w[WK].values + layer * kv_dim * dim, normalized, kv_dim, dim);
-        matvec(value, w[WV].values + layer * kv_dim * dim, normalized, kv_dim, dim);
+        if (!prepare_projection_input(state, normalized, dim)) {
+            return NULL;
+        }
+        project(state->query, &w[WQ], normalized, state, layer, dim, dim);
+        project(key, &w[WK], normalized, state, layer, kv_dim, dim);
+        project(value, &w[WV], normalized, state, layer, kv_dim, dim);
         rotate_heads(state->query, dim, head_size, state->rotation);
         rotate_heads(key, kv_dim, head_size, state->rotation);
 
         attention(state, keys, values, heads, kv_heads, head_size);
-        matvec(state->projected, w[WO].values + layer * dim * dim, normalized, dim, dim);
+        if (!prepare_projection_input(state, normalized, dim)) {
+            return NULL;
+        }
+        project(state->projected, &w[WO], normalized, state, layer, dim, dim);
         for (size_t i = 0; i < dim; ++i) {
             x[i] += state->projected[i];
         }
 
         rmsnorm(normalized, x, w[RMS_FFN].values + layer * dim, dim);
-        matvec(state->gate, w[W1].values + layer * hidden * dim, normalized, hidden, dim);
-        matvec(state->up, w[W3].values + layer * hidden * dim, normalized, hidden, dim);
+        if (!prepare_projection_input(state, normalized, dim)) {
+            return NULL;
+        }
+        project(state->gate, &w[W1], normalized, state, layer, hidden, dim);
+        project(state->up, &w[W3], normalized, state, layer, hidden, dim);
         for (size_t i = 0; i < hidden; ++i) {
             state->gate[i] = silu(state->gate[i]) * state->up[i];
         }
-        matvec(state->projected, w[W2].values + layer * dim * hidden, state->gate, dim, hidden);
+        if (!prepare_projection_input(state, state->gate, hidden)) {
+            return NULL;
+        }
+        project(state->projected, &w[W2], state->gate, state, layer, dim, hidden);
         for (size_t i = 0; i < dim; ++i) {
             x[i] += state->projected[i];
         }
     }
 
     rmsnorm(normalized, x, w[RMS_FINAL].values, dim);
-    matvec(state->logits, w[WCLS].values, normalized, (size_t)config->vocab_size, dim);
+    if (!prepare_projection_input(state, normalized, dim)) {
+        return NULL;
+    }
+    project(state->logits, &w[WCLS], normalized, state, 0, (size_t)config->vocab_size, dim);
     ++state->position;
     return state->logits;
 }
@@ -543,7 +737,7 @@ static int replay(const Checkpoint *checkpoint, const char *path, size_t count, 
     }
 
     RunState state = {0};
-    if (!allocate_run_state(&state, config)) {
+    if (!allocate_run_state(&state, checkpoint)) {
         fprintf(stderr, "could not allocate forward state\n");
         free(tokens);
         return EXIT_FAILURE;
@@ -572,7 +766,7 @@ static int replay(const Checkpoint *checkpoint, const char *path, size_t count, 
             ok = 0;
         }
     }
-    free(state.storage);
+    free_run_state(&state);
     free(tokens);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
@@ -1043,20 +1237,20 @@ typedef struct {
     const char *model, *vocab, *prompt;
     uint64_t steps, seed;
     double temperature, topp;
-    int probe, encode, ids;
+    int probe, encode, ids, int8;
 } Options;
 
 typedef enum {
-    OPT_UNKNOWN, OPT_HELP, OPT_PROBE, OPT_ENCODE, OPT_IDS,
+    OPT_UNKNOWN, OPT_HELP, OPT_PROBE, OPT_ENCODE, OPT_IDS, OPT_INT8,
     OPT_MODEL, OPT_VOCAB, OPT_PROMPT, OPT_STEPS, OPT_TEMPERATURE, OPT_TOPP, OPT_SEED
 } Option;
 
 static void usage(FILE *out, const char *name)
 {
     fprintf(out, "usage: %s [-m MODEL] [-z VOCAB] [-p PROMPT] [-n STEPS]\n"
-                 "       [-t TEMPERATURE] [--topp P] [-s SEED] [--probe] [--encode | --ids]\n"
+                 "       [-t TEMPERATURE] [--topp P] [-s SEED] [--probe] [--encode | --ids] [--int8]\n"
                  "       %s CHECKPOINT\n"
-                 "       %s CHECKPOINT replay OUT ID [ID ...]\n"
+                 "       %s [--int8] CHECKPOINT replay OUT ID [ID ...]\n"
                  "  -m, --model             model checkpoint (default stories15M.bin)\n"
                  "  -z, --vocab, --tokenizer tokenizer (default tokenizer.bin)\n"
                  "  -p, --prompt            UTF-8 input text (default empty)\n"
@@ -1066,7 +1260,8 @@ static void usage(FILE *out, const char *name)
                  "  -s, --seed              nonnegative seed (default 42)\n"
                  "  --probe                 print top five logits after the prompt to stderr\n"
                  "  --encode                print prompt token IDs instead of generating\n"
-                 "  --ids                   print generated token IDs instead of text\n",
+                 "  --ids                   print generated token IDs instead of text\n"
+                 "  --int8                  use grouped signed int8 projections (default FP32)\n",
             name, name, name);
 }
 
@@ -1077,7 +1272,7 @@ static Option find_option(const char *arg, const char **value)
         Option option;
     } flags[] = {
         {"-h", OPT_HELP}, {"--help", OPT_HELP}, {"--probe", OPT_PROBE},
-        {"--encode", OPT_ENCODE}, {"--ids", OPT_IDS},
+        {"--encode", OPT_ENCODE}, {"--ids", OPT_IDS}, {"--int8", OPT_INT8},
         {"-m", OPT_MODEL}, {"--model", OPT_MODEL},
         {"-z", OPT_VOCAB}, {"--vocab", OPT_VOCAB}, {"--tokenizer", OPT_VOCAB},
         {"-p", OPT_PROMPT}, {"--prompt", OPT_PROMPT},
@@ -1181,8 +1376,10 @@ static int parse_options(int argc, char **argv, Options *options, int *help)
             options->probe = 1;
         } else if (option == OPT_ENCODE) {
             options->encode = 1;
-        } else {
+        } else if (option == OPT_IDS) {
             options->ids = 1;
+        } else {
+            options->int8 = 1;
         }
     }
     if (options->encode && options->ids) {
@@ -1233,13 +1430,13 @@ static const char *generate(const Checkpoint *checkpoint, const Tokenizer *token
                             const uint32_t *tokens, size_t count, const Options *options)
 {
     RunState state = {0};
-    if (!allocate_run_state(&state, &checkpoint->config)) {
+    if (!allocate_run_state(&state, checkpoint)) {
         return "could not allocate forward state";
     }
     Sampler sampler = {0};
     size_t vocab = (size_t)checkpoint->config.vocab_size;
     if (options->temperature > 0.0 && !init_sampler(&sampler, vocab, options->seed)) {
-        free(state.storage);
+        free_run_state(&state);
         return "could not allocate sampler";
     }
 
@@ -1292,7 +1489,7 @@ static const char *generate(const Checkpoint *checkpoint, const Tokenizer *token
         fprintf(stderr, "[%" PRIuMAX " forward steps]\n", (uintmax_t)state.position);
     }
     free_sampler(&sampler);
-    free(state.storage);
+    free_run_state(&state);
     return error;
 }
 
@@ -1338,12 +1535,16 @@ static int run_generation(const Checkpoint *checkpoint, const Options *options)
 
 static int command_main(int argc, char **argv)
 {
-    int positional = argc >= 2 && argv[1][0] != '-';
-    int inspect = positional && argc == 2;
-    int replay_ids = positional && argc >= 5 && strcmp(argv[2], "replay") == 0;
-    Options options = {"stories15M.bin", "tokenizer.bin", "", 256, 42, 1.0, 0.9, 0, 0, 0};
+    int model_arg = argc >= 2 && strcmp(argv[1], "--int8") == 0 ? 2 : 1;
+    int positional = argc > model_arg && argv[model_arg][0] != '-';
+    int inspect = positional && model_arg == 1 && argc == 2;
+    int replay_ids = positional && argc >= model_arg + 4 &&
+                     strcmp(argv[model_arg + 1], "replay") == 0;
+    Options options = {.model = "stories15M.bin", .vocab = "tokenizer.bin", .prompt = "",
+                       .steps = 256, .seed = 42, .temperature = 1.0, .topp = 0.9};
     if (inspect || replay_ids) {
-        options.model = argv[1];
+        options.model = argv[model_arg];
+        options.int8 = model_arg == 2;
     } else {
         int help = 0;
         if (!parse_options(argc, argv, &options, &help)) {
@@ -1364,6 +1565,9 @@ static int command_main(int argc, char **argv)
     Checkpoint checkpoint = {0};
     const char *error = read_checkpoint(file, &checkpoint);
     fclose(file);
+    if (error == NULL && options.int8 && !options.encode) {
+        error = pack_checkpoint(&checkpoint);
+    }
     int result = EXIT_SUCCESS;
     if (error != NULL) {
         fprintf(stderr, "%s: %s\n", options.model, error);
@@ -1371,10 +1575,12 @@ static int command_main(int argc, char **argv)
     } else if (inspect) {
         print_checkpoint(&checkpoint);
     } else if (replay_ids) {
-        result = replay(&checkpoint, argv[3], (size_t)(argc - 4), argv + 4);
+        int ids_arg = model_arg + 3;
+        result = replay(&checkpoint, argv[model_arg + 2], (size_t)(argc - ids_arg), argv + ids_arg);
     } else {
         result = run_generation(&checkpoint, &options);
     }
+    free(checkpoint.int8_weights);
     free(checkpoint.payload);
     return result;
 }

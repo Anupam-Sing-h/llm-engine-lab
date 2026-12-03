@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'phase-3-build-nump
 import verify_fp32 as reference
 
 
-def write_grouped_checkpoint(path, query_key_scale=0.2):
-    dim, hidden, layers, heads, kv_heads, vocab, context = 16, 24, 2, 4, 2, 11, 7
+def write_grouped_checkpoint(path, query_key_scale=0.2, *, dim=16, hidden=24):
+    layers, heads, kv_heads, vocab, context = 2, 4, 2, 11, 7
     head_size = dim // heads
     kv_dim = kv_heads * head_size
     rng = np.random.default_rng(42)
