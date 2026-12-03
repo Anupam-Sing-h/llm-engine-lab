@@ -20,9 +20,14 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
+#include <shellapi.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32.lib")
+#endif
 #endif
 
-enum { HEADER_BYTES = 28, FP32_BYTES = 4 };
+enum { HEADER_BYTES = 28, FP32_BYTES = 4, BOS = 1 };
 
 typedef struct {
     int32_t dim, hidden_dim, n_layers, n_heads, n_kv_heads;
@@ -454,10 +459,53 @@ static int parse_token(const char *text, uint32_t vocab_size, uint32_t *token)
     return 1;
 }
 
+#ifdef _WIN32
+static wchar_t *wide_path(const char *path)
+{
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (count == 0 || (size_t)count > SIZE_MAX / sizeof(wchar_t)) {
+        errno = EINVAL;
+        return NULL;
+    }
+    wchar_t *wide = malloc((size_t)count * sizeof(*wide));
+    if (wide != NULL && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1,
+                                          wide, count) == 0) {
+        free(wide);
+        errno = EINVAL;
+        return NULL;
+    }
+    return wide;
+}
+#endif
+
+static FILE *open_input(const char *path)
+{
+#ifdef _WIN32
+    wchar_t *wide = wide_path(path);
+    if (wide == NULL) {
+        return NULL;
+    }
+    FILE *input = _wfopen(wide, L"rb");
+    int error = errno;
+    free(wide);
+    errno = error;
+    return input;
+#else
+    return fopen(path, "rb");
+#endif
+}
+
 static FILE *open_replay_output(const char *path)
 {
 #ifdef _WIN32
-    int fd = _open(path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+    wchar_t *wide = wide_path(path);
+    if (wide == NULL) {
+        return NULL;
+    }
+    int fd = _wopen(wide, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+    int open_error = errno;
+    free(wide);
+    errno = open_error;
     if (fd < 0) {
         return NULL;
     }
@@ -529,17 +577,787 @@ static int replay(const Checkpoint *checkpoint, const char *path, size_t count, 
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-int main(int argc, char **argv)
+typedef struct {
+    unsigned char *bytes;
+    size_t length;
+    float score;
+} TokenPiece;
+
+typedef struct {
+    TokenPiece *pieces;
+    const TokenPiece **lookup;
+    size_t count;
+    size_t max_length;
+} Tokenizer;
+
+typedef struct {
+    unsigned char pending[4];
+    size_t length;
+} Decoder;
+
+static void free_tokenizer(Tokenizer *tokenizer)
 {
-    int inspect = argc == 2;
-    if (!inspect && (argc < 5 || strcmp(argv[2], "replay") != 0)) {
-        fprintf(stderr, "usage: %s CHECKPOINT\n"
-                        "       %s CHECKPOINT replay OUT ID [ID ...]\n", argv[0], argv[0]);
+    for (size_t i = 0; i < tokenizer->count; ++i) {
+        free(tokenizer->pieces[i].bytes);
+    }
+    free(tokenizer->lookup);
+    free(tokenizer->pieces);
+}
+
+static int compare_piece_bytes(const unsigned char *left, size_t length, const TokenPiece *right)
+{
+    size_t shared = length < right->length ? length : right->length;
+    int order = memcmp(left, right->bytes, shared);
+    if (order != 0) {
+        return order;
+    }
+    return (length > right->length) - (length < right->length);
+}
+
+static int compare_token_index(const void *left, const void *right)
+{
+    const TokenPiece *a = *(const TokenPiece *const *)left;
+    const TokenPiece *b = *(const TokenPiece *const *)right;
+    int order = compare_piece_bytes(a->bytes, a->length, b);
+    return order != 0 ? order : (a < b) - (a > b);
+}
+
+static const char *read_tokenizer(FILE *file, uint32_t vocab_size, Tokenizer *tokenizer)
+{
+    unsigned char header[4];
+    if (fread(header, 1, sizeof(header), file) != sizeof(header)) {
+        return ferror(file) ? "could not read tokenizer header" : "truncated tokenizer header";
+    }
+    uint32_t declared_max = little_endian_u32(header);
+    uintmax_t file_size;
+    if (!checkpoint_size(file, &file_size)) {
+        return "could not determine tokenizer size";
+    }
+    if (file_size < sizeof(header) + UINT64_C(8) * vocab_size) {
+        return "truncated tokenizer records";
+    }
+    uintmax_t remaining = file_size - sizeof(header);
+    size_t count = (size_t)vocab_size;
+    if (count > SIZE_MAX / sizeof(*tokenizer->pieces) ||
+        count > SIZE_MAX / sizeof(*tokenizer->lookup)) {
+        return "tokenizer vocabulary is too large";
+    }
+    tokenizer->pieces = calloc(count, sizeof(*tokenizer->pieces));
+    tokenizer->lookup = malloc(count * sizeof(*tokenizer->lookup));
+    if (tokenizer->pieces == NULL || tokenizer->lookup == NULL) {
+        return "could not allocate tokenizer vocabulary";
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        unsigned char record[8];
+        if (remaining < sizeof(record) || fread(record, 1, sizeof(record), file) != sizeof(record)) {
+            return ferror(file) ? "could not read tokenizer record" : "truncated tokenizer record";
+        }
+        remaining -= sizeof(record);
+        int32_t signed_length = little_endian_i32(record + 4);
+        if (signed_length < 0 || (uint32_t)signed_length > declared_max) {
+            return "invalid tokenizer piece length";
+        }
+        size_t length = (size_t)signed_length;
+        if (length > remaining) {
+            return "truncated tokenizer piece";
+        }
+
+        TokenPiece *piece = &tokenizer->pieces[i];
+        piece->bytes = malloc(length + 1);
+        if (piece->bytes == NULL) {
+            return "could not allocate tokenizer piece";
+        }
+        ++tokenizer->count;
+        if (fread(piece->bytes, 1, length, file) != length) {
+            return ferror(file) ? "could not read tokenizer piece" : "truncated tokenizer piece";
+        }
+        remaining -= length;
+        piece->bytes[length] = '\0';
+        piece->length = length;
+        uint32_t score_bits = little_endian_u32(record);
+        memcpy(&piece->score, &score_bits, sizeof(piece->score));
+        tokenizer->lookup[i] = piece;
+        if (length > tokenizer->max_length) {
+            tokenizer->max_length = length;
+        }
+    }
+    if (remaining != 0 || fgetc(file) != EOF) {
+        return "tokenizer has more entries than the checkpoint vocabulary";
+    }
+    if (ferror(file)) {
+        return "could not finish reading tokenizer";
+    }
+    qsort(tokenizer->lookup, count, sizeof(*tokenizer->lookup), compare_token_index);
+    return NULL;
+}
+
+static const TokenPiece *find_piece(const Tokenizer *tokenizer, const unsigned char *bytes,
+                                    size_t length)
+{
+    size_t lo = 0;
+    size_t hi = tokenizer->count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (compare_piece_bytes(bytes, length, tokenizer->lookup[mid]) > 0) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo < tokenizer->count && compare_piece_bytes(bytes, length, tokenizer->lookup[lo]) == 0) {
+        return tokenizer->lookup[lo];
+    }
+    return NULL;
+}
+
+static size_t utf8_lead_width(unsigned char byte)
+{
+    if (byte <= 0x7f) {
+        return 1;
+    }
+    if (byte >= 0xc2 && byte <= 0xdf) {
+        return 2;
+    }
+    if (byte >= 0xe0 && byte <= 0xef) {
+        return 3;
+    }
+    if (byte >= 0xf0 && byte <= 0xf4) {
+        return 4;
+    }
+    return 0;
+}
+
+static int utf8_continuation(unsigned char first, size_t index, unsigned char byte)
+{
+    if (byte < 0x80 || byte > 0xbf) {
+        return 0;
+    }
+    if (index != 1) {
+        return 1;
+    }
+    return !(first == 0xe0 && byte < 0xa0) && !(first == 0xed && byte > 0x9f) &&
+           !(first == 0xf0 && byte < 0x90) && !(first == 0xf4 && byte > 0x8f);
+}
+
+static size_t utf8_codepoint_width(const unsigned char *bytes, size_t remaining)
+{
+    size_t width = utf8_lead_width(bytes[0]);
+    if (width > remaining) {
+        return 0;
+    }
+    for (size_t i = 1; i < width; ++i) {
+        if (!utf8_continuation(bytes[0], i, bytes[i])) {
+            return 0;
+        }
+    }
+    return width;
+}
+
+static const char *seed_prompt_ids(const Tokenizer *tokenizer, const unsigned char *bytes,
+                                   size_t length, uint32_t *ids, size_t *count)
+{
+    ids[(*count)++] = BOS;
+    if (length == 0) {
+        return NULL;
+    }
+    const TokenPiece *space = find_piece(tokenizer, (const unsigned char *)" ", 1);
+    if (space == NULL) {
+        return "tokenizer has no space piece";
+    }
+    ids[(*count)++] = (uint32_t)(space - tokenizer->pieces);
+
+    for (size_t offset = 0; offset < length;) {
+        size_t width = utf8_codepoint_width(bytes + offset, length - offset);
+        if (width == 0) {
+            return "prompt is not valid UTF-8";
+        }
+        const TokenPiece *piece = find_piece(tokenizer, bytes + offset, width);
+        if (piece != NULL) {
+            ids[(*count)++] = (uint32_t)(piece - tokenizer->pieces);
+        } else {
+            for (size_t i = 0; i < width; ++i) {
+                uint32_t token = (uint32_t)bytes[offset + i] + 3;
+                if (token >= tokenizer->count) {
+                    return "tokenizer is missing a byte fallback ID";
+                }
+                ids[(*count)++] = token;
+            }
+        }
+        offset += width;
+    }
+    return NULL;
+}
+
+static void merge_prompt_ids(const Tokenizer *tokenizer, uint32_t *ids, size_t *count,
+                             unsigned char *pair)
+{
+    for (;;) {
+        float best_score = -1.0e10f;
+        const TokenPiece *best = NULL;
+        size_t best_index = 0;
+        for (size_t i = 0; i + 1 < *count; ++i) {
+            const TokenPiece *left = &tokenizer->pieces[ids[i]];
+            const TokenPiece *right = &tokenizer->pieces[ids[i + 1]];
+            if (right->length > tokenizer->max_length - left->length) {
+                continue;
+            }
+            memcpy(pair, left->bytes, left->length);
+            memcpy(pair + left->length, right->bytes, right->length);
+            const TokenPiece *piece = find_piece(tokenizer, pair, left->length + right->length);
+            if (piece != NULL && piece->score > best_score) {
+                best = piece;
+                best_score = piece->score;
+                best_index = i;
+            }
+        }
+        if (best == NULL) {
+            return;
+        }
+        ids[best_index] = (uint32_t)(best - tokenizer->pieces);
+        memmove(ids + best_index + 1, ids + best_index + 2,
+                (*count - best_index - 2) * sizeof(*ids));
+        --*count;
+    }
+}
+
+static const char *encode_prompt(const Tokenizer *tokenizer, const char *utf8,
+                                 uint32_t **ids, size_t *count)
+{
+    if (tokenizer->count <= BOS) {
+        return "tokenizer is missing the BOS token";
+    }
+    size_t length = strlen(utf8);
+    if (length > SIZE_MAX / sizeof(**ids) - 2) {
+        return "prompt is too long";
+    }
+    uint32_t *tokens = malloc((length + 2) * sizeof(*tokens));
+    if (tokens == NULL) {
+        return "could not allocate prompt tokens";
+    }
+    size_t size = 0;
+    const char *error = seed_prompt_ids(tokenizer, (const unsigned char *)utf8, length, tokens, &size);
+    if (error == NULL && size > 1) {
+        unsigned char *pair = malloc(tokenizer->max_length);
+        if (pair == NULL) {
+            error = "could not allocate tokenizer merge buffer";
+        } else {
+            merge_prompt_ids(tokenizer, tokens, &size, pair);
+            free(pair);
+        }
+    }
+    if (error != NULL) {
+        free(tokens);
+        return error;
+    }
+    *ids = tokens;
+    *count = size;
+    return NULL;
+}
+
+static int token_hex_digit(unsigned char byte)
+{
+    if (byte >= '0' && byte <= '9') {
+        return byte - '0';
+    }
+    if (byte >= 'a' && byte <= 'f') {
+        return byte - 'a' + 10;
+    }
+    if (byte >= 'A' && byte <= 'F') {
+        return byte - 'A' + 10;
+    }
+    return -1;
+}
+
+static int write_decoded_utf8(Decoder *decoder, const unsigned char *bytes, size_t length,
+                              FILE *out)
+{
+    static const unsigned char replacement[] = {0xef, 0xbf, 0xbd};
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char byte = bytes[i];
+        if (decoder->length != 0) {
+            if (utf8_continuation(decoder->pending[0], decoder->length, byte)) {
+                decoder->pending[decoder->length++] = byte;
+                if (decoder->length == utf8_lead_width(decoder->pending[0])) {
+                    if (fwrite(decoder->pending, 1, decoder->length, out) != decoder->length) {
+                        return 0;
+                    }
+                    decoder->length = 0;
+                }
+                continue;
+            }
+            decoder->length = 0;
+            if (fwrite(replacement, 1, sizeof(replacement), out) != sizeof(replacement)) {
+                return 0;
+            }
+        }
+        size_t width = utf8_lead_width(byte);
+        if (width == 0) {
+            if (fwrite(replacement, 1, sizeof(replacement), out) != sizeof(replacement)) {
+                return 0;
+            }
+        } else if (width == 1) {
+            if (fputc(byte, out) == EOF) {
+                return 0;
+            }
+        } else {
+            decoder->pending[0] = byte;
+            decoder->length = 1;
+        }
+    }
+    return 1;
+}
+
+static int decode_token(Decoder *decoder, const Tokenizer *tokenizer, uint32_t previous,
+                        uint32_t token, FILE *out)
+{
+    const TokenPiece *piece = &tokenizer->pieces[token];
+    const unsigned char *bytes = piece->bytes;
+    size_t length = piece->length;
+    if (previous == BOS && length != 0 && bytes[0] == ' ') {
+        ++bytes;
+        --length;
+    }
+    unsigned char fallback;
+    if (length == 6 && memcmp(bytes, "<0x", 3) == 0 && bytes[5] == '>') {
+        int high = token_hex_digit(bytes[3]);
+        int low = token_hex_digit(bytes[4]);
+        if (high >= 0 && low >= 0) {
+            fallback = (unsigned char)(16 * high + low);
+            bytes = &fallback;
+            length = 1;
+        }
+    }
+    if (length == 1 && (bytes[0] < 32 || bytes[0] == 127) && (bytes[0] < 9 || bytes[0] > 13)) {
+        return 1;
+    }
+    return write_decoded_utf8(decoder, bytes, length, out);
+}
+
+typedef struct {
+    double mass;
+    uint32_t id;
+} SampleCandidate;
+
+typedef struct {
+    SampleCandidate *candidates;
+    uint64_t random_state;
+} Sampler;
+
+static int init_sampler(Sampler *sampler, size_t vocab, uint64_t seed)
+{
+    if (vocab > SIZE_MAX / sizeof(*sampler->candidates)) {
+        return 0;
+    }
+    sampler->candidates = malloc(vocab * sizeof(*sampler->candidates));
+    sampler->random_state = seed;
+    return sampler->candidates != NULL;
+}
+
+static void free_sampler(Sampler *sampler)
+{
+    free(sampler->candidates);
+}
+
+static double sampler_coin(Sampler *sampler)
+{
+    uint64_t bits = (sampler->random_state += UINT64_C(0x9e3779b97f4a7c15));
+    bits = (bits ^ (bits >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    bits = (bits ^ (bits >> 27)) * UINT64_C(0x94d049bb133111eb);
+    bits ^= bits >> 31;
+    return (double)(bits >> 11) / (double)(UINT64_C(1) << 53);
+}
+
+static int compare_sample_candidates(const void *left, const void *right)
+{
+    const SampleCandidate *a = left;
+    const SampleCandidate *b = right;
+    if (a->mass != b->mass) {
+        return a->mass > b->mass ? -1 : 1;
+    }
+    return (a->id > b->id) - (a->id < b->id);
+}
+
+static uint32_t sample_token(Sampler *sampler, const float *logits, size_t vocab,
+                             double temperature, double topp)
+{
+    size_t best = 0;
+    for (size_t i = 0; i < vocab; ++i) {
+        if (!isfinite(logits[i])) {
+            return UINT32_MAX;
+        }
+        if (logits[i] > logits[best]) {
+            best = i;
+        }
+    }
+    if (temperature <= 0.0) {
+        return (uint32_t)best;
+    }
+
+    SampleCandidate *candidates = sampler->candidates;
+    double max_delta = DBL_MAX * (temperature < 1.0 ? temperature : 1.0);
+    double total = 0.0;
+    for (size_t i = 0; i < vocab; ++i) {
+        double delta = (double)logits[best] - (double)logits[i];
+        double mass = delta >= max_delta ? 0.0 : exp(-delta / temperature);
+        candidates[i] = (SampleCandidate){mass, (uint32_t)i};
+        total += mass;
+    }
+
+    double coin = sampler_coin(sampler);
+    size_t count = vocab;
+    if (topp > 0.0 && topp < 1.0 && vocab > 1) {
+        double cutoff = ((1.0 - topp) / (double)(vocab - 1)) * total;
+        count = 0;
+        for (size_t i = 0; i < vocab; ++i) {
+            if (candidates[i].mass >= cutoff) {
+                candidates[count++] = candidates[i];
+            }
+        }
+        if (count == 0) {
+            return (uint32_t)best;
+        }
+        qsort(candidates, count, sizeof(*candidates), compare_sample_candidates);
+
+        double limit = topp * total;
+        total = 0.0;
+        size_t retained = 0;
+        while (retained < count && total <= limit) {
+            total += candidates[retained++].mass;
+        }
+        count = retained;
+    }
+
+    double draw = coin * total;
+    double cumulative = 0.0;
+    for (size_t i = 0; i + 1 < count; ++i) {
+        cumulative += candidates[i].mass;
+        if (cumulative > draw) {
+            return candidates[i].id;
+        }
+    }
+    return candidates[count - 1].id;
+}
+
+typedef struct {
+    const char *model, *vocab, *prompt;
+    uint64_t steps, seed;
+    double temperature, topp;
+    int probe, encode, ids;
+} Options;
+
+typedef enum {
+    OPT_UNKNOWN, OPT_HELP, OPT_PROBE, OPT_ENCODE, OPT_IDS,
+    OPT_MODEL, OPT_VOCAB, OPT_PROMPT, OPT_STEPS, OPT_TEMPERATURE, OPT_TOPP, OPT_SEED
+} Option;
+
+static void usage(FILE *out, const char *name)
+{
+    fprintf(out, "usage: %s [-m MODEL] [-z VOCAB] [-p PROMPT] [-n STEPS]\n"
+                 "       [-t TEMPERATURE] [--topp P] [-s SEED] [--probe] [--encode | --ids]\n"
+                 "       %s CHECKPOINT\n"
+                 "       %s CHECKPOINT replay OUT ID [ID ...]\n"
+                 "  -m, --model             model checkpoint (default stories15M.bin)\n"
+                 "  -z, --vocab, --tokenizer tokenizer (default tokenizer.bin)\n"
+                 "  -p, --prompt            UTF-8 input text (default empty)\n"
+                 "  -n, --steps             total steps including prompt (default 256, 0 for full context)\n"
+                 "  -t, --temperature       sampling temperature (default 1.0, <=0 for greedy)\n"
+                 "  --topp                  top-p in [0, 1] (default 0.9, 0 or 1 for full sampling)\n"
+                 "  -s, --seed              nonnegative seed (default 42)\n"
+                 "  --probe                 print top five logits after the prompt to stderr\n"
+                 "  --encode                print prompt token IDs instead of generating\n"
+                 "  --ids                   print generated token IDs instead of text\n",
+            name, name, name);
+}
+
+static Option find_option(const char *arg, const char **value)
+{
+    static const struct {
+        const char *name;
+        Option option;
+    } flags[] = {
+        {"-h", OPT_HELP}, {"--help", OPT_HELP}, {"--probe", OPT_PROBE},
+        {"--encode", OPT_ENCODE}, {"--ids", OPT_IDS},
+        {"-m", OPT_MODEL}, {"--model", OPT_MODEL},
+        {"-z", OPT_VOCAB}, {"--vocab", OPT_VOCAB}, {"--tokenizer", OPT_VOCAB},
+        {"-p", OPT_PROMPT}, {"--prompt", OPT_PROMPT},
+        {"-n", OPT_STEPS}, {"--steps", OPT_STEPS},
+        {"-t", OPT_TEMPERATURE}, {"--temperature", OPT_TEMPERATURE},
+        {"--topp", OPT_TOPP}, {"-s", OPT_SEED}, {"--seed", OPT_SEED},
+    };
+    size_t length = strlen(arg);
+    *value = NULL;
+    if (length > 2 && arg[0] == '-' && arg[1] != '-') {
+        length = 2;
+        *value = arg + (arg[2] == '=' ? 3 : 2);
+    } else {
+        const char *equals = strchr(arg, '=');
+        if (equals != NULL) {
+            length = (size_t)(equals - arg);
+            *value = equals + 1;
+        }
+    }
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i) {
+        if (strlen(flags[i].name) == length && memcmp(arg, flags[i].name, length) == 0) {
+            return flags[i].option;
+        }
+    }
+    return OPT_UNKNOWN;
+}
+
+static int parse_unsigned(const char *value, uint64_t *out)
+{
+    if (*value == '+') {
+        ++value;
+    }
+    if (*value < '0' || *value > '9') {
+        return 0;
+    }
+    char *end;
+    errno = 0;
+    uintmax_t parsed = strtoumax(value, &end, 10);
+    if (*end != '\0' || errno == ERANGE || parsed > UINT64_MAX) {
+        return 0;
+    }
+    *out = (uint64_t)parsed;
+    return 1;
+}
+
+static int parse_finite(const char *value, double *out)
+{
+    char *end;
+    double parsed = strtod(value, &end);
+    if (end == value || *end != '\0' || !isfinite(parsed)) {
+        return 0;
+    }
+    *out = parsed;
+    return 1;
+}
+
+static int set_option(Options *options, Option option, const char *value)
+{
+    switch (option) {
+    case OPT_MODEL: options->model = value; return 1;
+    case OPT_VOCAB: options->vocab = value; return 1;
+    case OPT_PROMPT: options->prompt = value; return 1;
+    case OPT_STEPS: return parse_unsigned(value, &options->steps);
+    case OPT_SEED: return parse_unsigned(value, &options->seed);
+    case OPT_TEMPERATURE: return parse_finite(value, &options->temperature);
+    case OPT_TOPP:
+        return parse_finite(value, &options->topp) && options->topp >= 0.0 && options->topp <= 1.0;
+    default: return 0;
+    }
+}
+
+static int parse_options(int argc, char **argv, Options *options, int *help)
+{
+    for (int i = 1; i < argc; ++i) {
+        const char *arg = argv[i];
+        const char *value;
+        Option option = find_option(arg, &value);
+        if (option == OPT_UNKNOWN) {
+            fprintf(stderr, "unknown option: %s\n", arg);
+            return 0;
+        }
+        if (option >= OPT_MODEL) {
+            if (value == NULL && i + 1 < argc) {
+                const char *next = argv[i + 1];
+                double negative_number;
+                if (next[0] != '-' || next[1] == '\0' || parse_finite(next, &negative_number)) {
+                    value = argv[++i];
+                }
+            }
+            if (value == NULL || !set_option(options, option, value)) {
+                fprintf(stderr, "missing or invalid value for %s\n", arg);
+                return 0;
+            }
+        } else if (value != NULL) {
+            fprintf(stderr, "unexpected value for %s\n", arg);
+            return 0;
+        } else if (option == OPT_HELP) {
+            *help = 1;
+            return 1;
+        } else if (option == OPT_PROBE) {
+            options->probe = 1;
+        } else if (option == OPT_ENCODE) {
+            options->encode = 1;
+        } else {
+            options->ids = 1;
+        }
+    }
+    if (options->encode && options->ids) {
+        fprintf(stderr, "--encode and --ids are mutually exclusive\n");
+        return 0;
+    }
+    return 1;
+}
+
+static void print_probe(const Tokenizer *tokenizer, const float *logits, size_t vocab,
+                        size_t position, uint32_t token)
+{
+    uint32_t top[5];
+    size_t count = 0;
+    for (size_t id = 0; id < vocab; ++id) {
+        size_t rank = count;
+        while (rank > 0 && logits[id] > logits[top[rank - 1]]) {
+            --rank;
+        }
+        if (rank < 5) {
+            if (count < 5) {
+                ++count;
+            }
+            for (size_t move = count - 1; move > rank; --move) {
+                top[move] = top[move - 1];
+            }
+            top[rank] = (uint32_t)id;
+        }
+    }
+    fprintf(stderr, "top-5 logits after prompt (pos=%" PRIuMAX ", input=%" PRIu32 "):\n",
+            (uintmax_t)position, token);
+    for (size_t rank = 0; rank < count; ++rank) {
+        uint32_t id = top[rank];
+        fprintf(stderr, "  id=%" PRIu32 " '", id);
+        for (size_t i = 0; i < tokenizer->pieces[id].length; ++i) {
+            unsigned char byte = tokenizer->pieces[id].bytes[i];
+            if (byte >= 32 && byte <= 126 && byte != '\'' && byte != '\\') {
+                fputc(byte, stderr);
+            } else {
+                fprintf(stderr, "\\x%02x", (unsigned)byte);
+            }
+        }
+        fprintf(stderr, "' logit=%.7f\n", logits[id]);
+    }
+}
+
+static const char *generate(const Checkpoint *checkpoint, const Tokenizer *tokenizer,
+                            const uint32_t *tokens, size_t count, const Options *options)
+{
+    RunState state = {0};
+    if (!allocate_run_state(&state, &checkpoint->config)) {
+        return "could not allocate forward state";
+    }
+    Sampler sampler = {0};
+    size_t vocab = (size_t)checkpoint->config.vocab_size;
+    if (options->temperature > 0.0 && !init_sampler(&sampler, vocab, options->seed)) {
+        free(state.storage);
+        return "could not allocate sampler";
+    }
+
+    size_t steps = (size_t)checkpoint->config.seq_len;
+    if (options->steps > 0 && options->steps < steps) {
+        steps = (size_t)options->steps;
+    }
+    Decoder decoder = {0};
+    uint32_t token = tokens[0];
+    int printed_id = 0;
+    const char *error = NULL;
+    while (state.position < steps) {
+        size_t pos = state.position;
+        const float *logits = forward(checkpoint, &state, token);
+        if (logits == NULL) {
+            error = "could not run forward";
+            break;
+        }
+        if (options->probe && pos == count - 1) {
+            print_probe(tokenizer, logits, vocab, pos, token);
+        }
+        int forced = pos < count - 1;
+        uint32_t next = forced ? tokens[pos + 1] :
+            sample_token(&sampler, logits, vocab, options->temperature, options->topp);
+        if (next == UINT32_MAX) {
+            error = "cannot sample non-finite logits";
+            break;
+        }
+        if (options->ids && !forced) {
+            if (printf("%s%" PRIu32, printed_id ? " " : "", next) < 0) {
+                error = "could not write generated IDs";
+                break;
+            }
+            printed_id = 1;
+        } else if (!options->ids && next != BOS) {
+            if (!decode_token(&decoder, tokenizer, token, next, stdout) || fflush(stdout) == EOF) {
+                error = "could not write generated text";
+                break;
+            }
+        }
+        if (next == BOS) {
+            break;
+        }
+        token = next;
+    }
+    if (error == NULL && (putchar('\n') == EOF || fflush(stdout) == EOF)) {
+        error = "could not finish generated output";
+    }
+    if (error == NULL) {
+        fprintf(stderr, "[%" PRIuMAX " forward steps]\n", (uintmax_t)state.position);
+    }
+    free_sampler(&sampler);
+    free(state.storage);
+    return error;
+}
+
+static const char *print_prompt_ids(const uint32_t *tokens, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        if (printf("%s%" PRIu32, i ? " " : "", tokens[i]) < 0) {
+            return "could not write prompt IDs";
+        }
+    }
+    return putchar('\n') == EOF || fflush(stdout) == EOF ? "could not finish prompt IDs" : NULL;
+}
+
+static int run_generation(const Checkpoint *checkpoint, const Options *options)
+{
+    FILE *file = open_input(options->vocab);
+    if (file == NULL) {
+        perror(options->vocab);
         return EXIT_FAILURE;
     }
-    FILE *file = fopen(argv[1], "rb");
+    Tokenizer tokenizer = {0};
+    const char *error = read_tokenizer(file, checkpoint->config.vocab_size, &tokenizer);
+    fclose(file);
+    if (error != NULL) {
+        fprintf(stderr, "%s: %s\n", options->vocab, error);
+        free_tokenizer(&tokenizer);
+        return EXIT_FAILURE;
+    }
+    uint32_t *tokens = NULL;
+    size_t count = 0;
+    error = encode_prompt(&tokenizer, options->prompt, &tokens, &count);
+    if (error == NULL) {
+        error = options->encode ? print_prompt_ids(tokens, count) :
+            generate(checkpoint, &tokenizer, tokens, count, options);
+    }
+    if (error != NULL) {
+        fprintf(stderr, "%s\n", error);
+    }
+    free(tokens);
+    free_tokenizer(&tokenizer);
+    return error == NULL ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static int command_main(int argc, char **argv)
+{
+    int positional = argc >= 2 && argv[1][0] != '-';
+    int inspect = positional && argc == 2;
+    int replay_ids = positional && argc >= 5 && strcmp(argv[2], "replay") == 0;
+    Options options = {"stories15M.bin", "tokenizer.bin", "", 256, 42, 1.0, 0.9, 0, 0, 0};
+    if (inspect || replay_ids) {
+        options.model = argv[1];
+    } else {
+        int help = 0;
+        if (!parse_options(argc, argv, &options, &help)) {
+            usage(stderr, argv[0]);
+            return EXIT_FAILURE;
+        }
+        if (help) {
+            usage(stdout, argv[0]);
+            return EXIT_SUCCESS;
+        }
+    }
+    FILE *file = open_input(options.model);
     if (file == NULL) {
-        perror(argv[1]);
+        perror(options.model);
         return EXIT_FAILURE;
     }
 
@@ -548,13 +1366,74 @@ int main(int argc, char **argv)
     fclose(file);
     int result = EXIT_SUCCESS;
     if (error != NULL) {
-        fprintf(stderr, "%s: %s\n", argv[1], error);
+        fprintf(stderr, "%s: %s\n", options.model, error);
         result = EXIT_FAILURE;
     } else if (inspect) {
         print_checkpoint(&checkpoint);
-    } else {
+    } else if (replay_ids) {
         result = replay(&checkpoint, argv[3], (size_t)(argc - 4), argv + 4);
+    } else {
+        result = run_generation(&checkpoint, &options);
     }
     free(checkpoint.payload);
     return result;
 }
+
+#ifdef _WIN32
+static char *utf8_argument(const wchar_t *arg)
+{
+    int count = WideCharToMultiByte(CP_UTF8, 0, arg, -1, NULL, 0, NULL, NULL);
+    if (count == 0) {
+        return NULL;
+    }
+    char *utf8 = malloc((size_t)count);
+    if (utf8 != NULL && WideCharToMultiByte(CP_UTF8, 0, arg, -1, utf8, count, NULL, NULL) == 0) {
+        free(utf8);
+        return NULL;
+    }
+    return utf8;
+}
+
+int main(void)
+{
+    int argc;
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (wide == NULL) {
+        fputs("could not read command line\n", stderr);
+        return EXIT_FAILURE;
+    }
+    char **argv = calloc((size_t)argc, sizeof(*argv));
+    int count = 0;
+    if (argv != NULL) {
+        while (count < argc && (argv[count] = utf8_argument(wide[count])) != NULL) {
+            ++count;
+        }
+    }
+    LocalFree(wide);
+
+    int result = EXIT_FAILURE;
+    if (argc > 0 && count == argc) {
+        DWORD mode;
+        UINT code_page = GetConsoleOutputCP();
+        int restore = code_page != 0 && code_page != CP_UTF8 &&
+            GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) && SetConsoleOutputCP(CP_UTF8);
+        result = command_main(argc, argv);
+        if (restore) {
+            fflush(stdout);
+            SetConsoleOutputCP(code_page);
+        }
+    } else {
+        fputs("could not encode command line as UTF-8\n", stderr);
+    }
+    for (int i = 0; i < count; ++i) {
+        free(argv[i]);
+    }
+    free(argv);
+    return result;
+}
+#else
+int main(int argc, char **argv)
+{
+    return command_main(argc, argv);
+}
+#endif
