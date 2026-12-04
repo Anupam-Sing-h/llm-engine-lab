@@ -68,6 +68,14 @@
       <p>At 8,192 positions, the whole cache payload is 1 GiB. If a hypothetical decode step also reads 3 GiB of model data and both reside in the same memory tier, a sustained bandwidth of 64 GiB/s gives a rough ceiling of 16 tokens/s for that traffic model. Actual kernel traffic, batch size, memory locality, and compute can change the result. Measure before treating the estimate as a speed prediction.</p>
     </details>
     <p><strong>MHA, GQA, and MQA</strong> describe how query heads share keys and values. Multi-head attention typically has one KV head per query head. Grouped-query attention shares a KV head across a group. Multi-query attention shares a single KV head. In the 32-query, 8-KV example, query heads 0–3 use KV head 0 and query heads 4–7 use KV head 1. Each query head still produces its own scores. Read these counts from the model architecture. <a href="https://arxiv.org/abs/2305.13245">Grouped-query attention paper</a>.</p>
+    <h3>Predict KV bytes for SmolLM2</h3>
+    <p>In the Phase 5 fit probe, llama.cpp reserved 90 MiB of GPU KV for one SmolLM2-135M-Instruct sequence at 4,096 positions. The run used Q8_0 weights and FP16 keys and values. The model has 30 attention layers, three KV heads per layer, and 64 channels per head.</p>
+    <p>Keep the model, cache types, and sequence count fixed. If you double the reserved context from 4,096 to 8,192 positions, how many KV bytes will the formula predict?</p>
+    <details>
+      <summary>Reveal the KV byte calculation</summary>
+      <p>Each position takes <code>2 × 30 × 3 × 64 × 2 = 23,040 bytes</code>. At 4,096 positions that is 94,371,840 bytes (90 MiB), which matches the reported allocation. At 8,192 positions it doubles to <strong>188,743,680 bytes (180 MiB)</strong>. The 8,192-position figure is a prediction.</p>
+      <p>The fit probe reserved all 4,096 positions during a run with seven prompt tokens and eight generated tokens. The 90 MiB measures reserved KV capacity. The log reports weights and compute buffers separately. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md#fit-at-4096-positions-and-the-phase-6-question">Phase 5 fit probe and command</a>.</p>
+    </details>
   </section>
 
   <section aria-labelledby="pages">
@@ -80,6 +88,24 @@
       <p>Each request needs three pages. One full page is shared, for five physical pages and 20 physical slots. Of those, 14 slots hold token state and six remain empty. The first two positions of the second page are duplicated across its private copies. If the first token changes, there is no common prefix and all six pages stay private. Later matching IDs have different histories.</p>
     </details>
     <p>vLLM's automatic prefix cache records complete blocks. Its block identity includes the parent hash and the current block's IDs. It can also include adapter, multimodal input, and isolation values. SGLang's RadixAttention represents common token prefixes in a tree. Page reuse rules and eviction policies depend on the engine. An active reference keeps a shared block live. When a writable branch needs to change a shared block, a copy-on-write design gives that branch its own copy. <a href="https://docs.vllm.ai/en/stable/design/prefix_caching/">vLLM prefix cache design</a> · <a href="https://arxiv.org/abs/2309.06180">PagedAttention paper</a> · <a href="https://arxiv.org/abs/2312.07104">SGLang paper</a>.</p>
+    <h3>Predict what a five-page scheduler will do</h3>
+    <p>The Phase 5 scheduler starts with five empty pages, numbered <code>p0</code> through <code>p4</code>. Each holds two positions. The scheduler allocates the first empty page and processes S before L on each tick. A request can prefill up to two new positions or feed back one output per tick.</p>
+    <ul>
+      <li>S arrives on tick 1 with <code>A B C</code> and requests two output tokens.</li>
+      <li>L arrives on tick 2 with <code>A B D E F G H</code> and requests three output tokens.</li>
+    </ul>
+    <p>At the end of tick 2, which pages does each request reference? How many physical pages do they share?</p>
+    <details>
+      <summary>Reveal the shared pages</summary>
+      <p>S writes <code>A B</code> to <code>p0</code> on tick 1. On tick 2, S writes <code>C</code> to <code>p1</code> and emits <code>S1</code>. L reuses <code>p0</code> and writes <code>D E</code> to <code>p2</code>. S references <code>p0, p1</code> and L references <code>p0, p2</code>. They share one page and occupy three physical pages in total.</p>
+    </details>
+    <p>S feeds back <code>S1</code> on tick 3, emits <code>S2</code>, and releases its references. L writes <code>F G</code> on tick 3, writes <code>H</code> on tick 4, and feeds back <code>L1</code> on tick 5. All five pages now hold KV. If the scheduler needs a new page, it evicts the first page with zero live references.</p>
+    <p>On tick 6, which page does L get when it feeds back <code>L2</code>? Why does the original prefix stay in the pool?</p>
+    <details>
+      <summary>Reveal the eviction</summary>
+      <p>The scheduler evicts <code>p1</code>, S's former private page, and stores <code>L2</code> there. L still references <code>p0</code> when the scheduler needs space, so that page is ineligible for eviction. L emits <code>L3</code> and then releases all its references.</p>
+    </details>
+    <p>Replay the ticks with <code>python phase-5-real-features/paged_kv.py</code> from the repo root. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-5-real-features/paged_kv.py">Scheduler source</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md#56--five-physical-kv-pages">Phase 5 scheduler trace</a>.</p>
   </section>
 
   <section aria-labelledby="build">
