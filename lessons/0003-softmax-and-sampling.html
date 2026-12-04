@@ -36,6 +36,7 @@
   <p><strong>Top-k</strong> keeps the k highest-scoring candidates. <strong>Top-p</strong> keeps the shortest list, starting with the highest probability, whose total reaches the chosen threshold. In this lab, top-k runs first. The sampler normalizes the survivors before applying top-p.</p>
   <p>Leave top-k at 4 and top-p at 0.90. The first two tokens cover about 88.1%, so include the third to cross 90%. Drop the fourth and divide the three remaining probabilities by their sum. Their shares are now about 66.5%, 24.5%, and 9.0%.</p>
   <p>Imagine those shares laid end to end on a line from 0 to 1. The interval for <code>" floor"</code> starts near 0.665 and ends near 0.910. A draw of <code>0.80</code> lands inside. The lab lets you set the draw directly so you can compare settings using the same number.</p>
+  <p>Use <strong>Trace the calculation</strong> below the table to follow the four logits into the interval that contains the draw.</p>
   <div class="widget" id="sampling-lab"></div>
   <noscript><p>Enable JavaScript to use the sampler and answer the quizzes. The worked examples give the same results as the controls.</p></noscript>
 
@@ -43,12 +44,14 @@
   <ol>
     <li>Keep the draw at 0.80, top-k at 4, and top-p at 0.90. Raise the temperature from 1 to 2. Predict which candidates survive, then check the Final column.</li>
     <li>Keep temperature at 2 and lower top-k to 2. Does the draw still land on the same token?</li>
-    <li>Set temperature to 0, then move the draw. What happens when the sampler chooses the largest logit directly?</li>
+    <li>Keep temperature at 2, top-k at 2, and the draw at 0.80. Lower top-p from 0.90 to 0.60. Predict how many candidates survive and where the draw lands.</li>
+    <li>Set temperature to 0. After you check the result, move the draw. What happens when the sampler chooses the largest logit directly?</li>
   </ol>
-  <details><summary>Check the three predictions</summary>
+  <details><summary>Check the four predictions</summary>
     <ol>
       <li>Positive temperature divides the score differences before exponentiation. At 2, the first three shares sum to roughly 89.8%, so top-p needs all four. The draw of 0.80 lands on <code>" couch"</code>.</li>
       <li>Top-k leaves <code>" mat"</code> and <code>" floor"</code>. Their normalized shares are about 62.2% and 37.8%. Both survive top-p, and 0.80 selects <code>" floor"</code>.</li>
+      <li>The first token's 62.2% already reaches the 60% cutoff. After renormalization, <code>" mat"</code> covers the entire interval from 0 to 1, and 0.80 selects it.</li>
       <li>At zero temperature the engine takes its greedy branch and selects <code>" mat"</code> for every draw. It skips the division by temperature.</li>
     </ol>
   </details>
