@@ -11,3 +11,7 @@ Three features separate a toy from an engine: a real container format, int4-clas
 **Exit criteria** (ROADMAP.md): parse GGUF by hand; explain Q8_0 blocks and dequant-in-matmul; explain your measured offload cliff in bandwidth terms.
 
 Do the docs in order — 01 is pure parsing (a rest day), 02 is real engine code, 03 is the hardware day. This is the phase where the 4 GB ceiling and the M2 stop being constraints and start being instruments.
+
+## Reproduce the SmolLM2 run
+
+Start with the [Phase 5 lab log](../LOG.md#phase-5--smollm2-on-the-ryzen-and-gtx) for the fixtures, commands, Ryzen and GTX measurements, architecture traces and 4,096-position fit check. The [inspector walkthrough](inspection.md) follows a source tensor and a chat turn into both GGUFs. The [block comparison](quantization.md) checks C against b6000. The [M2 procedure](mlx.md) defines the cold and reused-prefix experiment. Run `python paged_kv.py` from this directory to replay the two-request schedule.
