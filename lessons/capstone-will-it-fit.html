@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Budget GPU memory for SmolLM2 Q8_0 at 4,096 positions and compare your estimate with the recorded GTX 1650 run.">
+  <title>Capstone · Will it fit?</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<article class="lesson">
+  <header>
+    <p class="eyebrow">Capstone · Phase 5</p>
+    <h1>Will it fit?</h1>
+    <p class="lede">Predict whether SmolLM2-135M-Instruct Q8_0 fits on a 4 GiB GTX 1650 with 4,096 positions reserved for one sequence.</p>
+  </header>
+
+  <section aria-labelledby="fit-estimate">
+    <h2 id="fit-estimate">Budget the GPU memory</h2>
+    <ul>
+      <li><strong>Weights.</strong> The Q8_0 GGUF is 144,811,360 bytes on disk. Use 1,048,576 bytes per MiB to get a rough estimate for full offload. The loader reports its own model buffer size.</li>
+      <li><strong>KV cache.</strong> Count both keys and values across 30 layers, 3 KV heads, and 64 channels per head. Each FP16 value uses 2 bytes. Budget all 4,096 reserved positions.</li>
+      <li><strong>Compute buffers.</strong> Use about 25 MiB as a starting estimate from the shorter-context run. The fit probe uses a batch and microbatch of 128 tokens.</li>
+    </ul>
+    <p>Make all three estimates in MiB. Add them, allow another 512 MiB for the driver, display, and allocation overhead, then predict whether your total fits within 4,096 MiB.</p>
+
+    <form class="widget controls" id="fit-budget" hidden>
+      <label for="fit-weights">Weights (MiB)</label>
+      <input id="fit-weights" name="weights" type="number" inputmode="decimal" min="0" step="any" required>
+      <label for="fit-kv">KV cache (MiB)</label>
+      <input id="fit-kv" name="kv" type="number" inputmode="decimal" min="0" step="any" required>
+      <label for="fit-compute">Compute buffers (MiB)</label>
+      <input id="fit-compute" name="compute" type="number" inputmode="decimal" min="0" step="any" required>
+      <div class="widget-actions">
+        <button type="submit">Compare with the recorded run</button>
+      </div>
+    </form>
+    <noscript><p>Work out your estimate on paper and check the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md#fit-at-4096-positions-and-the-phase-6-question">recorded run and command</a>.</p></noscript>
+  </section>
+
+  <section id="fit-result" aria-labelledby="fit-result-heading" hidden>
+    <h2 id="fit-result-heading" tabindex="-1">Compare your budget with the run</h2>
+    <p id="fit-planning-total"></p>
+    <p><strong>It fit in the recorded run.</strong> llama.cpp b6000 offloaded all 30 transformer blocks and the output layer. It generated eight tokens from a seven-token prompt with 4,096 positions reserved.</p>
+    <div class="table-scroll">
+      <table aria-label="Estimated and recorded GPU buffer sizes in MiB">
+        <thead>
+          <tr><th scope="col">GPU buffer</th><th scope="col">Estimate (MiB)</th><th scope="col">Run (MiB)</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Weights</th><td data-fit-estimate="weights"></td><td>136.40</td></tr>
+          <tr><th scope="row">KV cache</th><td data-fit-estimate="kv"></td><td>90.00</td></tr>
+          <tr><th scope="row">Compute</th><td data-fit-estimate="compute"></td><td>24.28</td></tr>
+        </tbody>
+        <tfoot>
+          <tr><th scope="row">Total</th><td id="fit-buffer-total"></td><td>250.68</td></tr>
+        </tfoot>
+      </table>
+    </div>
+    <p>Which buffer accounts for the largest gap in your estimate? The table sums device allocations reported by the runner. The 512 MiB allowance belongs to the planning budget. Peak physical VRAM use requires a separate measurement.</p>
+    <p class="cite"><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md#fit-at-4096-positions-and-the-phase-6-question">Phase 5 fit probe and command</a></p>
+  </section>
+
+  <nav class="footer-nav" aria-label="Course navigation">
+    <p><a href="0006-bandwidth-and-quantization.html">Lesson 0006 · Bandwidth and quantization</a> · <a href="../index.html#phase-5">Phase 5 · Real engine features</a></p>
+  </nav>
+</article>
+<script src="../assets/fit-capstone.js"></script>
+</body>
+</html>
