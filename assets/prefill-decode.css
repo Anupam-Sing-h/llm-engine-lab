@@ -70,6 +70,10 @@
   font-weight: 600;
 }
 
+.timing-results td {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 650px) {
   .timing-steps, .timing-spans {
     grid-template-columns: 1fr;
@@ -88,5 +92,14 @@
 
   .timing-spans .timing-ttft {
     border-left-color: var(--accent);
+  }
+
+  .timing-results {
+    display: table;
+    white-space: normal;
+  }
+
+  .timing-results th, .timing-results td {
+    padding-inline: 0.3rem;
   }
 }

@@ -12,11 +12,11 @@
 <article class="lesson">
   <header>
     <p class="eyebrow">Lesson 0005 · Unit 2.4 · 30–45 minutes</p>
-    <h1>Why does a longer prompt delay the first token?</h1>
+    <h1>What changes when the prompt gets longer?</h1>
     <p class="lede">Keep an eight-token reply budget. Predict what a longer prompt changes before the first output and between later outputs.</p>
   </header>
   <nav aria-label="On this page">
-    <a href="#timeline">Timing diagram</a> · <a href="#cpu-lab">CPU lab</a> · <a href="#check">Check your understanding</a>
+    <a href="#prediction">Prediction</a> · <a href="#timeline">Timing diagram</a> · <a href="#cpu-lab">CPU lab</a> · <a href="#check">Check your understanding</a>
   </nav>
 
   <section aria-labelledby="recall">
@@ -24,6 +24,35 @@
     <p>Recall how the sampler and the key/value (KV) cache connect two forward passes. Retry any missed answers tomorrow.</p>
     <div class="quiz" id="timing-warmup"></div>
     <noscript><p>The quizzes and diagram controls need JavaScript. The diagram shows the short example by default, and the CPU lab runs independently.</p></noscript>
+  </section>
+
+  <section aria-labelledby="prediction">
+    <h2 id="prediction">Predict what prompt length changes</h2>
+    <p>Both Stories15M runs generate 8 new tokens. The prompt counts include the beginning-of-sequence token.</p>
+    <ul>
+      <li><strong>2 tokens.</strong> <q>Once</q></li>
+      <li><strong>37 tokens.</strong> <q>Once upon a time, there was a little girl named Lily who lived in a small house near the forest. One day, she found a tiny blue bird in the garden.</q></li>
+    </ul>
+    <ol>
+      <li>How many forward passes does each prompt need before the first new token appears? What do you expect to happen to the wait for that token?</li>
+      <li>How many decode passes does each run need after the first token? How might the number of cached keys affect the time those passes take?</li>
+    </ol>
+    <details>
+      <summary>Reveal the recorded CPU timings</summary>
+      <p>Stories15M ran on one CPU thread of a Ryzen 7 5800H. The table shows the median and min–max in milliseconds for 14 warm requests per prompt.</p>
+      <table class="timing-results" aria-label="Recorded warm CPU timings in milliseconds">
+        <thead>
+          <tr><th scope="col">Interval</th><th scope="col">2 tokens</th><th scope="col">37 tokens</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Prefill</th><td>131.727<br><small>109.756–157.309</small></td><td>2,158.385<br><small>2,091.759–2,955.081</small></td></tr>
+          <tr><th scope="row">Time to first token</th><td>131.969<br><small>109.870–157.505</small></td><td>2,161.220<br><small>2,094.342–2,957.916</small></td></tr>
+          <tr><th scope="row">Decode</th><td>448.387<br><small>400.174–557.317</small></td><td>407.538<br><small>391.645–460.042</small></td></tr>
+        </tbody>
+      </table>
+      <p>Prefill takes 2 forward passes for the short prompt and 37 for the long one. The median wait for the first token grew by about 16.4×.</p>
+      <p>Both runs need seven decode passes after the first token. The longer prompt gives each decode query more cached keys to attend to. The measured decode ranges overlap, so these runs leave the effect of those extra keys on decode time unresolved.</p>
+    </details>
   </section>
 
   <section aria-labelledby="timeline">
