@@ -26,8 +26,9 @@
       <div class="station"><h4>Cached keys and values</h4><p>6 layers × 2 arrays × 288 values × 4 bytes per visible position.</p></div>
       <div class="station"><h4>Read-bandwidth estimate</h4><p>Divide available bytes per second by the sum of these bytes per token.</p></div>
     </div>
-    <p>Predict which term changes between 16 and 256 visible positions. Check it at a fixed bandwidth.</p>
-    <div class="widget controls" id="decode-budget" hidden>
+    <p>Keep the bandwidth at 20 GB/s. Predict how KV reads and estimated decode speed will change between 16 and 256 visible positions. Then reveal the estimate and switch between the two context lengths to check your prediction.</p>
+    <details class="widget controls" id="decode-budget" hidden>
+      <summary>Reveal the decode estimate</summary>
       <label for="read-bandwidth">Bandwidth in decimal GB/s</label>
       <input id="read-bandwidth" type="number" inputmode="decimal" min="0.01" max="1000" step="any" value="20">
       <label for="visible-context">Visible positions</label>
@@ -37,13 +38,14 @@
         <option value="256">256 positions</option>
       </select>
       <p id="budget-result" role="status"></p>
-    </div>
-    <p>At 16 positions the KV payload is 221,184 bytes. At 256 it is 3,538,944 bytes. The estimate assumes each counted byte crosses the memory interface once at the input bandwidth. Work that the formula leaves out includes KV writes, intermediate buffers, computation, and sampling. Cache reuse can change how many bytes reach main memory.</p>
+      <p>At 20 GB/s, KV reads grow 16-fold, from 221,184 to 3,538,944 bytes per token. Dense weights still account for most of the bytes, so estimated speed falls from 328.01 to 311.09 tokens/s.</p>
+    </details>
+    <p>The estimate assumes each counted byte crosses the memory interface once at the input bandwidth. Work that the formula leaves out includes KV writes, intermediate buffers, computation, and sampling. Cache reuse can change how many bytes reach main memory.</p>
   </section>
 
   <section aria-labelledby="quantization">
     <h2 id="quantization">Quantize one group of weights</h2>
-    <p>Start with <code>[-1, -0.5, 0.1, 0.5, 1]</code>. Predict what happens to the step size and the reconstructed value of <code>0.1</code> when the final weight becomes <code>8</code>.</p>
+    <p>Start with <code>[-1, -0.5, 0.1, 0.5, 1]</code>. Predict how changing the final weight to <code>8</code> will affect the step size and the rounding error for <code>0.1</code>. Change the weight, then reveal the results. Toggle it back to compare.</p>
     <div class="formula-card">
       Scale = largest absolute weight ÷ 127<br>
       Code = round(weight ÷ scale)<br>
@@ -52,11 +54,15 @@
     <p>Round exact halves away from zero. For an all-zero group, store zero codes and reconstruct zeros. The five FP32 values take 20 payload bytes. Five signed int8 codes and a 4-byte scale take 9 payload bytes.</p>
     <div class="widget" id="one-vector" hidden>
       <label><input type="checkbox" id="weight-outlier"> Change the last weight from 1 to 8</label>
-      <table>
-        <thead><tr><th scope="col">Weight</th><th scope="col">Code</th><th scope="col">Restored</th></tr></thead>
-        <tbody id="vector-rows"></tbody>
-      </table>
-      <p id="vector-errors" role="status"></p>
+      <details>
+        <summary>Reveal the rounding error</summary>
+        <table>
+          <thead><tr><th scope="col">Weight</th><th scope="col">Code</th><th scope="col">Restored</th></tr></thead>
+          <tbody id="vector-rows"></tbody>
+        </table>
+        <p id="vector-errors" role="status"></p>
+        <p>The scale grows eightfold, so the reconstructed values are farther apart. The absolute error for <code>0.1</code> grows from about <code>0.002362</code> to <code>0.025984</code>. The largest error in the group grows from about <code>0.003937</code> to <code>0.025984</code>.</p>
+      </details>
     </div>
     <noscript><p>Enable JavaScript to change the parameters and use the quiz in your browser.</p></noscript>
   </section>
