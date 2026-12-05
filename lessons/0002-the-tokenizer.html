@@ -202,6 +202,50 @@
   <pre><code>&lt;|system|&gt;{system_message}&lt;|user|&gt;{user_message}&lt;|assistant|&gt;</code></pre>
   <p>The safe implementation does <strong>not</strong> concatenate everything and then parse the whole string. It inserts each trusted marker directly, tokenizes the system message with special-token parsing disabled, inserts the next trusted marker, tokenizes the user message with parsing disabled, and so on. That way marker-like user text stays ordinary. The template is model-specific metadata; in GGUF you will find keys such as <code>tokenizer.chat_template</code>. A “the model ignores my system prompt” bug is often a template/tokenizer mismatch, not a reasoning failure.</p>
 
+  <h3 id="smollm2-chat-turn">A real chat turn in SmolLM2</h3>
+  <p>Send <code>Hello!</code> as the only user message to SmolLM2-135M-Instruct with the generation prompt enabled. The template adds the default system message and ends the assistant header with a newline.</p>
+  <pre class="template-preview"><code id="smollm2-template">&lt;|im_start|&gt;system
+You are a helpful AI assistant named SmolLM, trained by Hugging Face&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Hello!&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+</code></pre>
+  <p>The source tokenizer and llama.cpp with either GGUF returned the same 32 IDs. ID <code>1</code> starts each role header, ID <code>2</code> ends a completed message, and ID <code>198</code> represents a newline. The tokenizer shows a space as <code>Ġ</code> and a newline as <code>Ċ</code> in the pieces below. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-5-real-features/inspection.md#chat-turn">Phase 5 chat turn and verification</a>.</p>
+  <div id="smollm2-baseline" hidden>
+    <h4>System message</h4>
+    <p class="bpe-line" id="smollm2-system-tokens"></p>
+    <h4>User message</h4>
+    <p class="bpe-line" id="smollm2-user-tokens"></p>
+    <h4>Assistant header</h4>
+    <p class="bpe-line" id="smollm2-assistant-tokens"></p>
+  </div>
+
+  <div class="widget" id="smollm2-prefix-lab" hidden>
+    <h4>Predict which prefix IDs survive</h4>
+    <p>Change just the user message and keep the template fixed. Count how many IDs you expect to match from the start. The exercise uses recorded SmolLM2 tokenizer output for each edit.</p>
+    <form>
+      <label class="field-label" for="smollm2-edit">Change the user message</label>
+      <select id="smollm2-edit">
+        <option value="punctuation">Replace ! with ?</option>
+        <option value="space">Add a leading space</option>
+        <option value="append">Append “How are you?”</option>
+      </select>
+      <p>Edited message <code id="smollm2-message"></code></p>
+      <label class="field-label" for="smollm2-prediction">How many IDs match before the first difference?</label>
+      <input id="smollm2-prediction" type="number" min="0" max="32" step="1" required>
+      <div class="widget-actions"><button type="submit">Reveal tokenizer output</button></div>
+    </form>
+    <p id="smollm2-status" role="status"></p>
+    <div id="smollm2-answer" hidden>
+      <h5>Matching prefix</h5>
+      <p class="bpe-line" id="smollm2-matching"></p>
+      <h5>From the first difference</h5>
+      <p class="bpe-line" id="smollm2-remainder"></p>
+      <p>The first changed ID ends the matching prefix, even if the same IDs appear later. An engine that shares only complete cache blocks can reuse the full blocks within that prefix. <a href="0004-the-kv-cache.html#pages">Share a prefix in Lesson 4</a>.</p>
+    </div>
+  </div>
+  <noscript><p>Enable JavaScript to inspect all 32 token IDs and try the prefix prediction.</p></noscript>
+
   <h2>8 · Connect this to the engine you will read</h2>
   <p>Follow one token through Karpathy's C engine. Search for these function names in the <a href="https://github.com/karpathy/llama2.c/blob/350e04fe35433e6d2941dce5a1f53308f87058eb/run.c">pinned run.c source</a>.</p>
   <table>
@@ -293,6 +337,7 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
 <script src="../assets/special-token-core.js"></script>
 <script src="../assets/special-token-lab.js"></script>
 <script src="../assets/tokenizer-forensics.js"></script>
+<script src="../assets/smollm2-prefix-lab.js"></script>
 <script src="../assets/quiz.js"></script>
 <script>
   LabQuiz.mount(document.getElementById("warmup"), [
@@ -321,6 +366,7 @@ py -3 -m unittest discover -s labs/0002-tokenizer/tests -p "test_*.py"</code></p
   PrefixLab.mount(document.getElementById("prefix-lab"));
   SpecialTokenLab.mount(document.getElementById("special-lab"));
   TokenizerForensics.mount(document.getElementById("forensics"));
+  SmolLM2PrefixLab.mount(document.getElementById("smollm2-baseline"), document.getElementById("smollm2-prefix-lab"));
 
   LabQuiz.mount(document.getElementById("final-quiz"), [
     {
