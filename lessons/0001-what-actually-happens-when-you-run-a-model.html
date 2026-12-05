@@ -63,6 +63,24 @@
   <p>Each sampled ID becomes the input to the next forward pass. Decoding that ID also lets the interface display the reply as it grows.</p>
   <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/01-first-run.md">Run the Stories15M engine on your CPU</a> to see the loop produce a continuation.</p>
 
+  <section aria-labelledby="next-token-checkpoint">
+    <h3 id="next-token-checkpoint">Checkpoint · Follow one token to the screen</h3>
+    <p>This example uses real SmolLM2-135M-Instruct IDs for plain text and illustrative logits.</p>
+    <ol>
+      <li><strong>Text.</strong> Start with <code>The cat sat on the</code>. <a href="0002-the-tokenizer.html#smollm2-chat-turn">See how Lesson 2 formats a chat prompt</a>.</li>
+      <li><strong>Token IDs.</strong> The tokenizer returns <code>[504, 2644, 2643, 335, 260]</code>. <a href="0002-the-tokenizer.html#bpe-lab">Try encoding text in Lesson 2</a>.</li>
+      <li><strong>Logits.</strong> Suppose the last prompt position gives the four highest scores to <code>1171 (" mat")</code>, <code>6289 (" floor")</code>, <code>33172 (" couch")</code>, and <code>7344 (" roof")</code>. Their logits are <code>[3, 2, 1, 0]</code> in that order. <a href="0004-the-kv-cache.html#trace">Trace the forward pass in Lesson 4</a>.</li>
+    </ol>
+    <p>At temperature 1, top-k 4, and top-p 0.90, the first three candidates have final shares of about 66.5%, 24.5%, and 9.0%. With a draw of <code>0.80</code>, which ID does the sampler choose, and what appears on screen?</p>
+    <details>
+      <summary>Reveal the sampled ID and displayed text</summary>
+      <ol start="4">
+        <li><strong>Sampled ID.</strong> The draw lands between about 0.665 and 0.910, so the sampler picks <code>6289</code>. <a href="0003-softmax-and-sampling.html#sampling-lab">Follow the fixed draw in Lesson 3</a>.</li>
+        <li><strong>Displayed text.</strong> The tokenizer decodes <code>6289</code> to <code>" floor"</code>, including the leading space. Appending it gives <code>The cat sat on the floor</code>. The next forward pass also takes ID <code>6289</code>. <a href="0002-the-tokenizer.html#byte-lab">See how Lesson 2 connects bytes to displayed text</a>.</li>
+      </ol>
+    </details>
+  </section>
+
   <h2>4 · Estimate generation speed</h2>
   <p>Consider one request generating one token at a time with a dense model already in memory. Each forward pass reads most of the weights. When those reads dominate the time per token, memory bandwidth gives a rough generation rate.</p>
 
