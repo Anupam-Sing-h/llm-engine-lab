@@ -185,7 +185,9 @@ Predicted fit for Q8_0, batch one, with 136.4 MiB of device weights, 90 MiB of F
 
 The fit probe allocated 31/31 layers, 136.40 MiB of device model buffers, exactly 90 MiB of device KV and 24.28 MiB of device compute. The host mapped 28.69 MiB of model buffers and allocated 2.28 MiB of compute and 0.19 MiB of output. It generated eight tokens from seven prompt tokens with 4,096 positions reserved. These are allocator reports; driver residency and physical RAM use different counters. On a 16 GiB M2 the CPU and GPU share one physical pool. Even allowing 4 GiB for macOS and 1 GiB for runtime and buffers predicts room for this GGUF and KV. Metal residency and MLX conversion overhead remain unmeasured.
 
-For Phase 6, reproduce the 30-to-31 transition at fixed clocks with a longer decode. Trace placement of the tied vocabulary projection and the three-to-two change in graph splits. Kernel and transfer timings would test whether moving that projection explains the increase in decode throughput.
+## Phase 6 · Trace the Vulkan output layer
+
+10 December 2026. With 511 timed decode steps per run, moving from 30 to 31 offloaded layers raised median decode from 166.05 to 198.49 tokens/s. All eight measured pairs favored 31. The driver denied the clock lock, but all measured samples reported the same graphics and memory clocks for both settings. The scheduler put the tied vocabulary projection on Vulkan and reduced the split count from three to two. Time spent in the projection, copies and synchronization is still unmeasured. [Commands, raw records and draft documentation example](phase-6-contribute/vulkan-offload.md)
 
 ## Phase checklist
 

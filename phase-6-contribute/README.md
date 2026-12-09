@@ -2,6 +2,8 @@
 
 Open-ended. Goal: stop being a tourist in a real engine codebase. Two tracks: **llama.cpp** (C/C++, the engine you've been circling since Phase 1) and **MLX** (the M2's home turf, smaller codebase, Python-friendly). Do the llama.cpp track's first two sections regardless of which repo you eventually touch.
 
+The [Vulkan offload investigation](vulkan-offload.md) shows how to turn the Phase 5 measurements into a short reproduction, trace the output projection in a pinned llama.cpp build, and draft a documentation example.
+
 ## 1. Build llama.cpp from source, properly
 
 You already built it (Phase 5 doc 03). Now do it *as a contributor*:
