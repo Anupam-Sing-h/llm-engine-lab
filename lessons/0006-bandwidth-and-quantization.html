@@ -13,6 +13,7 @@
     <p class="eyebrow">Lesson 0006 · Unit 2.5 · 25–40 minutes</p>
     <h1>How much memory does one decode step read?</h1>
     <p class="lede">Predict what changes when the visible context grows. Then change one weight and see how an int8 group’s reconstruction error moves.</p>
+    <p>Review <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md#1-the-formula-and-its-constants">the bandwidth estimate</a> and <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/04-quantization.md#2-why-groups-the-gs32-question-from-phase-1">why quantization uses groups</a> before working through the calculators.</p>
   </header>
   <nav aria-label="On this page">
     <a href="#bandwidth">Decode traffic</a> · <a href="#quantization">Quantize one vector</a> · <a href="#run">Run on CPU</a>
@@ -75,6 +76,7 @@
       <li>Compare the estimates with the CPU decode rates from Lesson 0005. Explain one reason the copy experiment can give an optimistic input for this engine.</li>
       <li>Record the reconstructed values and maximum error before and after changing the final weight.</li>
     </ol>
+    <p>Compare your numbers with the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0006-bandwidth-quantization/RESULTS.md">recorded copy measurements and quantization errors</a>.</p>
     <details>
       <summary>Check your explanation</summary>
       <p>The longer context increases KV reads by a factor of 16. The dense matrix term stays fixed. A contiguous copy can move data efficiently while the teaching runner also performs FP32 dot products and attention. In the toy group, the scale grows eightfold and <code>0.1</code> reconstructs as about <code>0.126</code>, up from <code>0.102</code>.</p>

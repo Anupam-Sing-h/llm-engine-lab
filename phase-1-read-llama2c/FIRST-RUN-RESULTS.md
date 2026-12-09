@@ -53,7 +53,7 @@ cc -O2 -ffp-contract=off -o my_run my_run.c -lm
 ./run "${STORIES15M:-$HOME/models/stories15M.bin}" -z tokenizer.bin -i "One day" -n 3 -t 0
 ```
 
-Record the C offset and FP32 value for both index pairs and check each value against the file. Then [build the probe](../phase-3-build-numpy/tests/README.md#build-the-c-probe) and run the [Unit 1.3 commands](03-exercises.md#unit-13--capture-a-reusable-probe). Save the TSV rows and inspect the top five IDs and scores of each final logit row. Follow the [resume checks](#cpu-blocker-and-exact-resume-point) to compare `trace`, `replay`, and `greedy`.
+Record the C offset and FP32 value for both index pairs and check each value against the file. Then [build the probe](../phase-3-build-numpy/tests/README.md#build-the-c-probe) and run the [Unit 1.3 commands](03-exercises.md#unit-13--capture-a-reusable-probe). Save the TSV rows and inspect the top five IDs and scores of each final logit row. Follow the [Windows C verification](#fresh-c-verification-on-windows-cpu) to compare `trace`, `replay`, and `greedy`.
 
 ### Author verification on native Windows CPU
 

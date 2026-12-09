@@ -23,6 +23,7 @@
   <section aria-labelledby="recall">
     <h2 id="recall">Before you start</h2>
     <p>If queries, keys, and values are new to you, start with the worked example in <a href="foundations-one-attention-head.html">Follow one attention head</a>. It shows how the model computes those vectors before it stores anything.</p>
+    <p>Read <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/02-kv-cache.md#what-the-cache-saves">what the cache saves</a> before comparing cached attention with replaying a prefix.</p>
     <p>Answer these from memory. If you miss one, try it again tomorrow.</p>
     <div class="quiz" id="kv-warmup"></div>
   </section>
@@ -112,6 +113,7 @@
     <h2 id="build">Build it and measure it</h2>
     <h3>Run the offline Python lab</h3>
     <p>The build lab runs with the Python standard library. Compare cached and replayed outputs, then remove the current position from the read and find the first failed check. Extend the toy implementation to exercise the same cache indexing you will write in the NumPy engine. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/labs/0004-kv-cache/README.md">Build-lab instructions</a>.</p>
+    <p>After you run it, compare your values, projection counts, and cache sizes with the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/CORE-LABS-RESULTS.md">recorded KV-cache trace</a>.</p>
     <h3>Print the allocation in the C engine</h3>
     <ol>
       <li>In your <code>llama2.c</code> exercise copy, find the calls that allocate the key and value caches in <code>malloc_run_state</code>.</li>
@@ -190,7 +192,7 @@
 
   <nav class="footer-nav" aria-label="Course navigation">
     <p><a href="0003-softmax-and-sampling.html">Previous · Softmax and sampling</a> · <a href="../index.html">Course home</a> · <a href="0005-prefill-and-decode.html">Next · Prompt processing and token generation</a></p>
-    <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/02-kv-cache.md">Phase 2 · KV cache notes</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/STEPS.md#m3--rope--attention-with-kv-cache-one-layer">NumPy milestone M3 · Write cached attention</a></p>
+    <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/02-kv-cache.md">Phase 2 · KV cache notes</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/STEPS.md#m3--add-rope-and-cached-attention">NumPy milestone M3 · Write cached attention</a></p>
   </nav>
 </article>
 <script src="../assets/kv-cache-lab.js"></script>

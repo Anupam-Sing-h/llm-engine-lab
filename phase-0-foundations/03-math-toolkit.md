@@ -15,7 +15,7 @@ y[i] = Σ_j W[i][j] × x[j]
 - (out, in) layout means "one output row per dot product." When you read `wq[l] @ x` in Python or `matmul(wq[l], x, ...)` in C, this is the shape underneath.
 - One pass over `W` uses `out × in` multiply-adds and reads `out × in × bytes_per_weight` bytes of weights.
 
-**GEMV vs GEMM.** Multiply one vector by a matrix (batch = 1) → GEMV, memory-bound. Multiply a *batch* of vectors (the whole prompt at once) by a matrix → GEMM, compute-bound, because W is read once and *reused* across the batch. This distinction is exactly **decode vs prefill**, and it's why prompt processing feels instant relative to generation. Hold this thought until Phase 2 doc 05 — it decides everything about how engines are tuned.
+**GEMV and GEMM.** Multiplying a matrix by one vector is a matrix-vector product (GEMV). In a batch-one decode step, the engine may spend most of its time reading the weights for that vector. A matrix-matrix product (GEMM) can process multiple positions together and reuse weights across them. This raises the work per byte and can shift the limit toward compute. The actual limit depends on the kernel, prompt length, and hardware. The teaching CPU engine processes prompt positions one at a time. [See the prefill and decode comparison](../phase-2-core-concepts/05-memory-bandwidth.md#2-decode-vs-prefill-the-two-regimes).
 
 ### Row-major indexing
 

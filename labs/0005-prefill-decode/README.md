@@ -2,6 +2,8 @@
 
 Predict what happens to time to first token when the prompt grows from 2 IDs to 37 IDs and the output stays at 8 IDs. Then predict whether the seven later tokens will each take the same time at both context depths. Write down your predictions before running the CPU lab for [Lesson 0005](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0005-prefill-and-decode.html).
 
+If this is your first terminal exercise, [get the course files](../../resources/labs-and-results.md#get-the-course-files) before building the runner.
+
 ## Build the instrumented runner
 
 Use the [CPU setup](../../phase-0-foundations/04-environment-setup-windows.md#build-and-download-in-wsl-or-macos) to get the `350e04fe35433e6d2941dce5a1f53308f87058eb` checkout and its tokenizer, plus `stories15M.bin` from model revision `0bd21da7698eaf29a0d7de3992de8a46ef624add`. Compare the artifact hashes with the [FP32 verification record](../../phase-3-build-numpy/tests/RESULTS.md#inputs-and-build). [`timing.c`](timing.c) includes the pinned `run.c` with its CLI disabled and calls its transformer, encoder, sampler, and output functions. The lab loop emits the continuation and leaves prompt echo out of the measurements.

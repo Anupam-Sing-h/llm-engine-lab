@@ -9,9 +9,10 @@
 <body>
 <article class="lesson">
 
-  <p class="eyebrow">Lesson 0001 · maps to <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/01-what-an-llm-actually-is.md">Phase 0, doc 01</a> · ~20 minutes + quiz</p>
+  <p class="eyebrow">Lesson 0001 · Foundations · About 20 minutes</p>
   <h1>What actually happens when you run a model?</h1>
   <p class="lede">When you run <code>ollama run …</code>, the first word takes a moment to appear. What has the engine done by then? Follow one reply from the checkpoint to the screen, then estimate how much memory a 7B model needs.</p>
+  <p>Start with the written chapter, <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/01-what-an-llm-actually-is.md">What an LLM actually is</a>. Use the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/resources/inference-glossary.md#model-and-text">glossary</a> as you encounter terms such as checkpoint, token ID, and embedding.</p>
 
   <h2>1 · What the checkpoint holds</h2>
   <p>The tokenizer assigns each piece of your prompt an integer ID. The engine uses each ID to look up a row of numbers in the model's embedding table. The remaining layers transform those numbers to score possible next tokens.</p>
@@ -61,7 +62,7 @@
   <div class="widget" id="loop"></div>
 
   <p>Each sampled ID becomes the input to the next forward pass. Decoding that ID also lets the interface display the reply as it grows.</p>
-  <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/01-first-run.md">Run the Stories15M engine on your CPU</a> to see the loop produce a continuation.</p>
+  <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/01-first-run.md">Run the Stories15M engine on your CPU</a> to see the loop produce a continuation. Compare your output with the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/FIRST-RUN-RESULTS.md#unit-01--first-run">recorded first run</a>.</p>
 
   <section aria-labelledby="next-token-checkpoint">
     <h3 id="next-token-checkpoint">Checkpoint · Follow one token to the screen</h3>
@@ -166,7 +167,7 @@
   <div class="footer-nav">
     <p><strong>Next:</strong> <a href="0002-the-tokenizer.html">Lesson 0002 — the tokenizer: where text becomes numbers, and why a trailing space changes everything</a> (it maps to <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Phase 2, doc 01</a>).</p>
     <p><strong>Stuck on anything?</strong> Ask me — I’m your teacher for this journey, and follow-up questions are how the next lesson gets shaped. Nothing here is too basic to ask.</p>
-    <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/MISSION.md">Mission</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/ROADMAP.md">Roadmap</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/GLOSSARY.md">Glossary</a> · <a href="../reference/the-one-law.html">Printable: the one law</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/01-what-an-llm-actually-is.md">The deeper written version (Phase 0, doc 01)</a> · after finishing: jot two lines in <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md">LOG.md</a> — what clicked, what didn’t.</p>
+    <p><a href="../index.html">Course home</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/README.md">Foundations reading order</a> · <a href="../reference/the-one-law.html">Printable bandwidth reference</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/LOG.md#session-template">Lab log template</a></p>
   </div>
 </article>
 
