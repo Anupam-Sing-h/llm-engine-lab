@@ -2,6 +2,8 @@
 
 SmolLM2 has 30 transformer blocks. In llama.cpp b6000, `-ngl 30` puts all 30 blocks on the GTX 1650 and leaves the vocabulary projection on the CPU. At `-ngl 31`, Vulkan also runs the final normalization and projection.
 
+[The b12977 follow-up](#placement-on-b12977) found that the newer build offloads the projection first.
+
 ## Reproduce the measurements
 
 Use the [b6000 Windows Vulkan build](https://github.com/ggml-org/llama.cpp/releases/tag/b6000) at `4762ad73` and the [pinned SmolLM2-135M-Instruct Q8_0 GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/blob/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q8_0.gguf). The setup matches the [Phase 5 sweep](../LOG.md#53--one-variable-sweeps), with native Windows, a Ryzen 7 5800H, a GTX 1650 4 GiB and driver 555.97.
@@ -53,10 +55,25 @@ In b6000, the loader keeps the input embedding lookup on the CPU and treats the 
 
 At 30 layers, the last CPU split takes the normalization input from the Vulkan split. At 31 layers, normalization and projection run in the Vulkan split, then the context reads the logits back to the host. The split count alone cannot tell us the time spent in the projection, tensor copies or synchronization. [Logit readback](https://github.com/ggml-org/llama.cpp/blob/4762ad7316dcdec20016ab5985fb46a27902204d/src/llama-context.cpp#L1019-L1029)
 
-## Candidate documentation change
+## Placement on b12977
 
-The CLI reference describes `--n-gpu-layers` as a limit on the layers to store in VRAM. A first contribution could add an example that explains why offloading all transformer blocks can still leave the output projection on the CPU. Replay the placement comparison on a current pinned revision before proposing the example. [CLI flag reference](https://github.com/ggml-org/llama.cpp/blob/master/tools/cli/README.md)
+The Windows Vulkan build linked from llama.cpp v1.1.1 reports build 12977 at `1579b0254`. The archive matched the published SHA-256 `7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f`. The follow-up reused the same GTX 1650 and Q8_0 model. The `-dev Vulkan1` flag selected the GTX because this build also detected the integrated Radeon GPU. [Release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1) · [Vulkan archive and digest](https://github.com/ggml-org/llama.cpp/releases/expanded_assets/b12977)
 
-Draft wording for the example, based on b6000:
+Run the short scheduler trace above with `llama-completion.exe` from b12977. Add `-dev Vulkan1 --fit off --flash-attn off` and change the filter to `layer\s+(0|30) assigned|offload(ed|ing)|MUL_MAT.*result_output|sched_reserve: graph:`. Check your device name first with `--list-devices`.
 
-> With this 30-block SmolLM2 model, `-ngl 30` offloads every transformer block and leaves the output layer on the CPU. With `-ngl 31`, the output layer also runs on the GPU. Read the loader's offload count and output-layer message to check where the work runs.
+| Requested layers | Block 0 | Blocks 1–29 | Vocabulary projection | Graph splits | Vulkan KV MiB |
+| --- | --- | --- | --- | ---: | ---: |
+| 30 | CPU | Vulkan | Vulkan | 2 | 43.50 |
+| 31 | Vulkan | Vulkan | Vulkan | 2 | 45.00 |
+
+The `result_output` matrix multiply and its `token_embd.weight` operand ran on Vulkan in both traces. At 30, the CPU held 1.50 MiB of KV for block 0. A separate `-ngl all` run matched the layer assignments at 31. These runs checked placement only. The throughput table above still describes b6000.
+
+llama.cpp now counts back from the output layer when assigning layers to the GPU. At `-ngl 30`, assignment starts at index `30 + 1 - 30 = 1`, leaving block 0 on the CPU. At `-ngl 31`, it starts at index zero. [Upstream change](https://github.com/ggml-org/llama.cpp/pull/18148) · [b12977 device assignment](https://github.com/ggml-org/llama.cpp/blob/1579b0254/src/llama-model.cpp#L1830-L1854)
+
+## Candidate upstream changes
+
+The CLI reference describes `--n-gpu-layers` as a limit on layers in VRAM. An example could explain that the output layer uses one slot. [Completion flag reference](https://github.com/ggml-org/llama.cpp/blob/b12977/tools/completion/README.md#common-params)
+
+> With this 30-block SmolLM2 model, `-ngl 30` offloads the output layer and the last 29 transformer blocks. The first transformer block runs on the CPU. Use `-ngl 31` or `-ngl all` to offload all 30 transformer blocks and the output layer when the model fits.
+
+The follow-up also found an off-by-one in the loader message. At `-ngl 31`, b12977 prints `offloading 29 repeating layers to GPU` next to `offloaded 31/31 layers to GPU`. The verbose assignments show all 30 repeating blocks on Vulkan. The reporting code caps the requested count at 30 before subtracting the output layer. A fix to that message would leave the tested placement as it is. [b12977 reporting code](https://github.com/ggml-org/llama.cpp/blob/1579b0254/src/llama-model.cpp#L2002-L2013)
