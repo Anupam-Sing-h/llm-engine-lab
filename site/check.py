@@ -35,7 +35,7 @@ def expected_files():
     repo = SITE_DIR.parent
     sources = json.loads((SITE_DIR / "pages.json").read_text(encoding="utf-8"))
     expected = {str(PurePosixPath(source).with_suffix(".html")) for source in sources}
-    expected.update({".nojekyll", "index.html"})
+    expected.update({".nojekyll", "index.html", "course-build.json"})
     for folder in ("lessons", "reference", "assets"):
         extensions = STATIC_ASSET_TYPES if folder == "assets" else {".html"}
         expected.update(

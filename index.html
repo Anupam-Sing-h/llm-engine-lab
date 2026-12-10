@@ -8,147 +8,29 @@
   <link rel="stylesheet" href="assets/course.css">
 </head>
 <body>
-<main class="lesson">
+<main class="lesson home">
   <header class="home-hero">
     <p class="eyebrow">LLM Engine Lab</p>
     <h1>From running models<br>to building the engine.</h1>
     <p class="lede">Learn what happens between loading a checkpoint and generating a token. Read a complete C engine, then build and benchmark your own.</p>
     <div class="home-actions">
-      <a class="btn" href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/README.md">Start with Foundations</a>
-      <a class="btn secondary" href="#guided-lessons">Browse guided lessons</a>
+      <!-- course-start:start -->
+      <a class="btn" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Start the course</a>
+      <!-- course-start:end -->
+      <a class="btn secondary" href="#course-map">Explore the full path</a>
     </div>
   </header>
 
-  <nav class="course-path" aria-label="Course phases">
-    <a href="#phase-0"><strong>0</strong>Foundations</a>
-    <a href="#phase-1"><strong>1</strong>Read llama2.c</a>
-    <a href="#phase-2"><strong>2</strong>Core concepts</a>
-    <a href="#phase-3"><strong>3</strong>Build in NumPy</a>
-    <a href="#phase-4"><strong>4</strong>Port to C</a>
-    <a href="#phase-5"><strong>5</strong>Real features</a>
-    <a href="#phase-6"><strong>6</strong>Contribute</a>
-  </nav>
+  <!-- course-path:start -->
+  <!-- Generated from curriculum.json by site/build.mjs. -->
+  <!-- course-path:end -->
 
-  <section aria-labelledby="course-syllabus">
-    <h2 id="course-syllabus">The written course</h2>
-    <p>Work through the phases in order. Phases 0–2 build the theory and show where it appears in the code. Phases 3–6 give you projects to build, measure, and extend. Each phase's exit criteria describe what you should be able to explain or do. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/ROADMAP.md">Read the roadmap</a>.</p>
-
-    <section class="home-phase" aria-labelledby="phase-0">
-      <h3 id="phase-0">Phase 0 · Foundations</h3>
-      <p>Follow one token through the model, learn the math it uses, and set up your machine.</p>
-      <ol>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/01-what-an-llm-actually-is.md">What an LLM actually is</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/02-transformer-anatomy.md">Transformer anatomy</a> · <a href="lessons/foundations-one-attention-head.html">Worked example: follow one attention head</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/03-math-toolkit.md">Math toolkit</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/03-math-toolkit.md#row-major-indexing">Row-major indexing lab</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/04-environment-setup-windows.md">Set up the local tools</a></li>
-      </ol>
-    </section>
-
-    <section class="home-phase" aria-labelledby="phase-1">
-      <h3 id="phase-1">Phase 1 · Read llama2.c</h3>
-      <p>Run TinyStories, read the engine function by function, and add probes you can reuse in Phase 3. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/README.md">Phase 1 reading order and checkpoints</a>.</p>
-      <ol>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/01-first-run.md">First run and benchmark</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/02-guided-tour-of-run-c.md#unit-11--checkpoint-and-buffer-lifetimes">Units 1.1–1.2 · Checkpoint and generation loop</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-1-read-llama2c/03-exercises.md#unit-13--capture-a-reusable-probe">Unit 1.3 · Logits probe and engine exercises</a></li>
-      </ol>
-    </section>
-
-    <section class="home-phase" aria-labelledby="phase-2">
-      <h3 id="phase-2">Phase 2 · Core concepts</h3>
-      <p>Read each chapter and do its measurement exercise. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/README.md">Phase 2 study sequence</a>.</p>
-      <ol>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/01-tokenization.md">Tokenization</a> · <a href="lessons/0002-the-tokenizer.html">Lesson 0002</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/02-kv-cache.md">The KV cache</a> · <a href="lessons/0004-the-kv-cache.html">Lesson 0004</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/03-sampling.md">Sampling</a> · <a href="lessons/0003-softmax-and-sampling.html">Lesson 0003</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md#2-decode-vs-prefill-the-two-regimes">Prompt processing and token generation</a> · <a href="lessons/0005-prefill-and-decode.html">Lesson 0005</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/04-quantization.md">Quantization</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/05-memory-bandwidth.md">Memory bandwidth</a> · <a href="lessons/0006-bandwidth-and-quantization.html">Lesson 0006</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/06-batching.md">Batching and serving</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/07-moe-and-speculative.md">Mixture of experts and speculative decoding</a></li>
-      </ol>
-    </section>
-
-    <section class="home-phase" aria-labelledby="phase-3">
-      <h3 id="phase-3">Phase 3 · Build in NumPy</h3>
-      <p>Build the loader, attention, tokenizer, and generate loop. Check your engine against the C reference.</p>
-      <ul>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/README.md">NumPy project overview</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/STEPS.md">Milestones M0–M7</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/work/engine_stubs.py">Engine starter code</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-3-build-numpy/tests/README.md">Verification protocol</a></li>
-      </ul>
-    </section>
-
-    <section class="home-phase" aria-labelledby="phase-4">
-      <h3 id="phase-4">Phase 4 · Port to C</h3>
-      <p>Port the NumPy engine, check output parity, then implement and benchmark int8 math.</p>
-      <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-4-port-to-c/README.md">C port milestones and benchmarks</a></p>
-    </section>
-
-    <section class="home-phase" aria-labelledby="phase-5">
-      <h3 id="phase-5">Phase 5 · Real engine features</h3>
-      <p>Read real model files, implement block quantization, and measure which layers fit on the GPU. <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-5-real-features/README.md">Phase 5 project and measurements</a>.</p>
-      <ol>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-5-real-features/01-gguf-format.md">GGUF file format</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-5-real-features/02-int4-quantization.md">Block quantization and Q8_0</a></li>
-        <li><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-5-real-features/03-gpu-offload.md">GPU offload</a></li>
-        <li><a href="lessons/capstone-will-it-fit.html">Capstone · Will it fit?</a></li>
-      </ol>
-    </section>
-
-    <section class="home-phase" aria-labelledby="phase-6">
-      <h3 id="phase-6">Phase 6 · Contribute</h3>
-      <p>Build llama.cpp from source, learn the codebase, and investigate an issue or make a small contribution. The M2 path introduces MLX.</p>
-      <p><a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-6-contribute/README.md">llama.cpp and MLX contribution guide</a> · <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-6-contribute/vulkan-offload.md">Worked example: Vulkan offload investigation</a></p>
-    </section>
-  </section>
-
-  <section aria-labelledby="guided-lessons">
-    <h2 id="guided-lessons">Guided lessons and labs</h2>
-    <p>Use these alongside the written course to trace a concrete example and check your understanding.</p>
-    <div class="home-grid">
-      <section class="home-card">
-        <p class="tag">Lesson 0001 · Foundations</p>
-        <h3>What happens when you run a model?</h3>
-        <p>Follow a reply from prompt to text and estimate speed and memory use on your machine.</p>
-        <p><a class="more" href="lessons/0001-what-actually-happens-when-you-run-a-model.html">Open Lesson 0001</a></p>
-      </section>
-
-      <section class="home-card">
-        <p class="tag">Lesson 0002 · Core concepts</p>
-        <h3>The tokenizer</h3>
-        <p>See where text becomes IDs. Explore UTF-8, BPE merges, and special tokens, then build a small tokenizer.</p>
-        <p><a class="more" href="lessons/0002-the-tokenizer.html">Open Lesson 0002</a></p>
-      </section>
-
-      <section class="home-card">
-        <p class="tag">Lesson 0003 · Core concepts</p>
-        <h3>Softmax and sampling</h3>
-        <p>Hold a draw fixed and see how temperature, top-k, and top-p change the chosen token.</p>
-        <p><a class="more" href="lessons/0003-softmax-and-sampling.html">Open Lesson 0003</a></p>
-      </section>
-
-      <section class="home-card">
-        <p class="tag">Lesson 0004 · Core concepts</p>
-        <h3>The KV cache</h3>
-        <p>Trace cached attention, calculate the memory cost, and see how requests share a prefix.</p>
-        <p><a class="more" href="lessons/0004-the-kv-cache.html">Open Lesson 0004</a> · <a class="more" href="lessons/foundations-one-attention-head.html">Review one attention head</a></p>
-      </section>
-
-      <section class="home-card">
-        <p class="tag">Lesson 0005 · Core concepts</p>
-        <h3>Prompt processing and token generation</h3>
-        <p>Predict when the first token appears, then time two prompt lengths with the same output budget.</p>
-        <p><a class="more" href="lessons/0005-prefill-and-decode.html">Open Lesson 0005</a></p>
-      </section>
-
-      <section class="home-card">
-        <p class="tag">Lesson 0006 · Core concepts</p>
-        <h3>Bandwidth and one-vector quantization</h3>
-        <p>Count the bytes for a decode step and measure the error of one int8 group.</p>
-        <p><a class="more" href="lessons/0006-bandwidth-and-quantization.html">Open Lesson 0006</a></p>
-      </section>
-    </div>
+  <section id="course-syllabus" aria-labelledby="course-map">
+    <h2 id="course-map">The course map</h2>
+    <p id="guided-lessons">Follow the chapters, practice pages, and labs in order with the Previous and Next links. See the <a href="ROADMAP.html">roadmap</a> for each module's exit exercise.</p>
+    <!-- course-map:start -->
+    <!-- Generated from curriculum.json by site/build.mjs. -->
+    <!-- course-map:end -->
   </section>
 
   <section aria-labelledby="course-references">

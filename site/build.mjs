@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
 import { parse } from 'parse5';
+import * as course from './course.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const realRoot = await realpath(root);
@@ -95,6 +96,91 @@ function rewriteHtmlLinks(html, source, output, routes) {
   return html;
 }
 
+function applyEdits(html, edits) {
+  for (const { startOffset, endOffset, text } of edits.sort((a, b) => b.startOffset - a.startOffset || b.endOffset - a.endOffset)) {
+    html = html.slice(0, startOffset) + text + html.slice(endOffset);
+  }
+  return html;
+}
+
+function textOf(node) {
+  if (node.nodeName === '#text') return node.value;
+  return (node.childNodes ?? []).map(textOf).join('');
+}
+
+function classList(element) {
+  return (element.attrs.find((attr) => attr.name === 'class')?.value ?? '').split(/\s+/).filter(Boolean);
+}
+
+function miniToc(headings, className = 'reading-toc course-mini-toc') {
+  if (!headings.length) return '';
+  const items = headings.map(({ label, id, tag }) => `<li class="reading-${tag}"><a href="#${encodeURIComponent(id)}">${escape(label)}</a></li>`).join('\n');
+  return `<details class="${className}"><summary>On this page</summary>
+    <nav aria-label="On this page"><ul>${items}</ul></nav>
+  </details>`;
+}
+
+function replaceRegion(html, name, content) {
+  const pattern = new RegExp(`<!-- ${name}:start -->[\\s\\S]*?<!-- ${name}:end -->`);
+  if (!pattern.test(html)) throw new Error(`index.html is missing the ${name} region`);
+  return html.replace(pattern, () => `<!-- ${name}:start -->\n${content}\n<!-- ${name}:end -->`);
+}
+
+function injectHome(html, model) {
+  const start = course.relativeHref('index.html', model.chain[0].output);
+  html = replaceRegion(html, 'course-start', `<a class="btn" href="${escape(start)}">Start the course</a>`);
+  html = replaceRegion(html, 'course-path', course.renderHomePath(model));
+  return replaceRegion(html, 'course-map', course.renderHomeMap(model));
+}
+
+function injectCourseShell(html, page, output, model) {
+  const doc = parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false });
+  const body = elements(doc).find((element) => element.tagName === 'body');
+  const article = elements(doc).find((element) => element.tagName === 'article' && classList(element).includes('lesson'));
+  if (!body?.sourceCodeLocation?.startTag || !body.sourceCodeLocation.endTag || !article) return html;
+
+  const edits = [];
+  const headings = elements(article).filter((element) => element.tagName === 'h2' || element.tagName === 'h3');
+  const existingIds = new Set(elements(doc).map((element) => element.attrs.find((attr) => attr.name === 'id')?.value).filter(Boolean));
+  const slugger = new GithubSlugger();
+  const tocHeadings = [];
+  for (const heading of headings) {
+    const label = textOf(heading).trim().replace(/\s+/g, ' ');
+    if (!label) continue;
+    let id = heading.attrs.find((attr) => attr.name === 'id')?.value;
+    if (!id) {
+      id = slugger.slug(label);
+      while (existingIds.has(id)) id = slugger.slug(`${label} section`);
+      existingIds.add(id);
+      const location = heading.sourceCodeLocation?.startTag;
+      if (location) edits.push({ startOffset: location.endOffset - 1, endOffset: location.endOffset - 1, text: ` id="${escape(id)}"` });
+    }
+    tocHeadings.push({ label, id, tag: heading.tagName });
+  }
+
+  const firstH2 = headings.find((heading) => heading.tagName === 'h2');
+  const insertAt = firstH2?.sourceCodeLocation?.startTag?.startOffset ?? article.sourceCodeLocation?.startTag?.endOffset;
+  if (insertAt !== undefined) {
+    edits.push({
+      startOffset: insertAt,
+      endOffset: insertAt,
+      text: `\n${course.renderBrief(page, output, model)}\n${miniToc(tocHeadings)}\n`,
+    });
+  }
+  edits.push({
+    startOffset: body.sourceCodeLocation.startTag.endOffset,
+    endOffset: body.sourceCodeLocation.startTag.endOffset,
+    text: `\n${course.renderShellOpen(model, page, output)}\n`,
+  });
+  const articleEnd = article.sourceCodeLocation?.endTag?.endOffset ?? body.sourceCodeLocation.endTag.startOffset;
+  edits.push({
+    startOffset: articleEnd,
+    endOffset: articleEnd,
+    text: `\n${course.renderShellClose(model, page, output)}\n`,
+  });
+  return applyEdits(html, edits);
+}
+
 const markdown = new MarkdownIt({ html: true, linkify: true });
 markdown.renderer.rules.html_inline = (tokens, index) => escape(tokens[index].content);
 markdown.renderer.rules.html_block = (tokens, index) => tokens[index].content.split('\n').map((line) => {
@@ -110,7 +196,7 @@ function headingText(tokens) {
   return tokens.map((token) => token.children ? headingText(token.children) : token.content).join('');
 }
 
-function renderMarkdown(content, source, output, routes) {
+function renderMarkdown(content, source, output, routes, page, model) {
   const env = {};
   const tokens = markdown.parse(content, env);
   const slugger = new GithubSlugger();
@@ -127,13 +213,11 @@ function renderMarkdown(content, source, output, routes) {
 
   const render = (items) => markdown.renderer.render(items, markdown.options, env);
   const title = headings[0].label;
-  const sectionLinks = headings.filter(({ tag }) => tag === 'h2' || tag === 'h3')
-    .map(({ label, id, tag }) => `<li class="reading-${tag}"><a href="#${encodeURIComponent(id)}">${escape(label)}</a></li>`).join('\n');
-  const toc = sectionLinks ? `<details class="reading-toc"><summary>On this page</summary>
-      <nav aria-label="On this page"><ul>${sectionLinks}</ul></nav>
-    </details>` : '';
+  const sectionHeadings = headings.filter(({ tag }) => tag === 'h2' || tag === 'h3');
+  const toc = miniToc(sectionHeadings, page ? undefined : 'reading-toc');
   const body = rewriteHtmlLinks(render(tokens.slice(3)), source, output, routes);
-  return `<!doctype html>
+  if (!page) {
+    return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -167,6 +251,28 @@ function renderMarkdown(content, source, output, routes) {
 </body>
 </html>
 `;
+  }
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escape(title)} | LLM Engine Lab</title>
+  <link rel="stylesheet" href="${relativeHref(output, 'assets/course.css')}">
+  <link rel="stylesheet" href="${relativeHref(output, 'assets/reading.css')}">
+</head>
+<body>
+${course.renderShellOpen(model, page, output, { mainClass: 'course-main reading' })}
+    ${render(tokens.slice(0, 3))}
+    ${course.renderBrief(page, output, model)}
+    ${toc}
+    <article aria-labelledby="${escape(headings[0].id)}">
+      ${body}
+    </article>
+${course.renderShellClose(model, page, output, { markdown: true })}
+</body>
+</html>
+`;
 }
 
 const sources = JSON.parse(await readFile(new URL('pages.json', site), 'utf8'));
@@ -174,6 +280,7 @@ if (!Array.isArray(sources) || !sources.length || new Set(sources).size !== sour
     || !sources.every((source) => repoPath(source) && source.endsWith('.md'))) {
   throw new Error('pages.json must list unique repository-relative Markdown paths');
 }
+const model = await course.loadCourse();
 
 const staticPages = ['index.html', ...await listStatic('lessons', ['.html']), ...await listStatic('reference', ['.html'])];
 const assets = await listStatic('assets', ['.css', '.js', '.png', '.webp', '.jpg', '.jpeg', '.svg', '.woff2']);
@@ -187,13 +294,18 @@ for (const source of sources) {
 
 const pages = new Map();
 for (const file of staticPages) {
-  pages.set(file, rewriteHtmlLinks(await readFile(path.join(root, file), 'utf8'), file, file, routes));
+  let html = rewriteHtmlLinks(await readFile(path.join(root, file), 'utf8'), file, file, routes);
+  if (file === 'index.html') html = injectHome(html, model);
+  const page = model.byPath.get(file);
+  if (page) html = injectCourseShell(html, page, file, model);
+  pages.set(file, html);
 }
 for (const source of sources) {
   const output = routes.get(source);
   const filename = path.join(realRoot, source);
   if (await realpath(filename) !== filename) throw new Error(`Markdown source must not redirect to another path: ${source}`);
-  pages.set(output, renderMarkdown(await readFile(filename, 'utf8'), source, output, routes));
+  const page = model.byPath.get(source);
+  pages.set(output, renderMarkdown(await readFile(filename, 'utf8'), source, output, routes, page, model));
 }
 
 const outputRoot = path.join(await realpath(fileURLToPath(site)), 'dist');
@@ -209,4 +321,5 @@ for (const [file, html] of pages) {
 await mkdir(path.join(outputRoot, 'assets'));
 for (const file of assets) await cp(path.join(root, file), path.join(outputRoot, file));
 await writeFile(path.join(outputRoot, '.nojekyll'), '');
+await writeFile(path.join(outputRoot, 'course-build.json'), `${JSON.stringify({ subLessons: model.total, modules: model.modules.length })}\n`);
 console.log(`Built ${pages.size} course pages and ${assets.length} assets in site/dist`);

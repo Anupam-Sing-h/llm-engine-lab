@@ -39,6 +39,7 @@
   "phase-5-real-features/quantization.md",
   "phase-6-contribute/README.md",
   "phase-6-contribute/vulkan-offload.md",
+  "phase-6-contribute/04-course-complete.md",
   "labs/0002-tokenizer/README.md",
   "labs/0004-kv-cache/README.md",
   "labs/0005-prefill-decode/README.md",
