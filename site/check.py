@@ -1,7 +1,8 @@
+import hashlib
 import json
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 
 SITE_DIR = Path(__file__).resolve().parent
@@ -67,6 +68,11 @@ def verify_site():
     differences = [(expected - files, "Missing output"), (files - expected, "Unexpected output")]
     errors = [f"{label}: {file}" for paths, label in differences for file in sorted(paths)]
     pages = {file: Page(OUTPUT_DIR / file) for file in sorted(files) if file.endswith(".html")}
+    asset_versions = {
+        file: hashlib.sha256((OUTPUT_DIR / file).read_bytes()).hexdigest()[:12]
+        for file in files
+        if PurePosixPath(file).suffix in {".css", ".js"}
+    }
     paths = {page: set() for page in pages}
     checked_links = 0
 
@@ -88,6 +94,8 @@ def verify_site():
             checked_links += 1
             if target not in files:
                 errors.append(f"{name}: {link} (missing file {target})")
+            elif target in asset_versions and parse_qs(url.query).get("v") != [asset_versions[target]]:
+                errors.append(f"{name}: {link} (asset URL must include the current version)")
             elif target in pages:
                 paths[name].add(target)
                 if anchor and anchor not in pages[target].anchors:

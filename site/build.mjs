@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import path, { posix } from 'node:path';
@@ -37,7 +38,7 @@ function githubSource(source, view = 'blob') {
   return new URL(`${view}/main/${source.split('/').map(encodeURIComponent).join('/')}`, githubBase).href;
 }
 
-function rewriteLink(href, source, output, routes) {
+function rewriteLink(href, source, output, routes, versionedAssets) {
   if (!href || href.startsWith('#')) return href;
   const url = URL.parse(href, new URL(source, pagesBase));
   if (!url) return href;
@@ -60,7 +61,11 @@ function rewriteLink(href, source, output, routes) {
   if (!repoPath(requested)) return href;
 
   const published = routes.get(requested);
-  if (published) return `${relativeHref(output, published)}${url.search}${url.hash}`;
+  if (published) {
+    const asset = versionedAssets.get(published);
+    if (asset) url.searchParams.set('v', asset.version);
+    return `${relativeHref(output, published)}${url.search}${url.hash}`;
+  }
   if (githubMatch || !source.endsWith('.md')) return href;
 
   const target = statSync(path.join(root, requested), { throwIfNoEntry: false });
@@ -75,25 +80,23 @@ function* elements(node) {
   }
 }
 
-function rewriteHtmlLinks(html, source, output, routes) {
+function rewriteHtmlLinks(html, source, output, routes, versionedAssets) {
   const doc = parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: false });
   const changes = [];
   for (const element of elements(doc)) {
+    if (element.attrs.some((attr) => attr.name === 'data-markdown-source')) continue;
     for (const attr of element.attrs) {
       if (attr.name !== 'href' && attr.name !== 'src') continue;
       const location = element.sourceCodeLocation?.attrs?.[attr.name];
       if (!location) continue;
-      const value = rewriteLink(attr.value, source, output, routes);
+      const value = rewriteLink(attr.value, source, output, routes, versionedAssets);
       if (value !== attr.value) {
         const { startOffset, endOffset } = location;
         changes.push({ startOffset, endOffset, text: `${attr.name}="${escape(value)}"` });
       }
     }
   }
-  for (const { startOffset, endOffset, text } of changes.sort((a, b) => b.startOffset - a.startOffset)) {
-    html = html.slice(0, startOffset) + text + html.slice(endOffset);
-  }
-  return html;
+  return applyEdits(html, changes);
 }
 
 function applyEdits(html, edits) {
@@ -196,7 +199,7 @@ function headingText(tokens) {
   return tokens.map((token) => token.children ? headingText(token.children) : token.content).join('');
 }
 
-function renderMarkdown(content, source, output, routes, page, model) {
+function renderMarkdown(content, source, output, page, model) {
   const env = {};
   const tokens = markdown.parse(content, env);
   const slugger = new GithubSlugger();
@@ -215,7 +218,7 @@ function renderMarkdown(content, source, output, routes, page, model) {
   const title = headings[0].label;
   const sectionHeadings = headings.filter(({ tag }) => tag === 'h2' || tag === 'h3');
   const toc = miniToc(sectionHeadings, page ? undefined : 'reading-toc');
-  const body = rewriteHtmlLinks(render(tokens.slice(3)), source, output, routes);
+  const body = render(tokens.slice(3));
   if (!page) {
     return `<!doctype html>
 <html lang="en">
@@ -284,6 +287,12 @@ const model = await course.loadCourse();
 
 const staticPages = ['index.html', ...await listStatic('lessons', ['.html']), ...await listStatic('reference', ['.html'])];
 const assets = await listStatic('assets', ['.css', '.js', '.png', '.webp', '.jpg', '.jpeg', '.svg', '.woff2']);
+const versionedAssets = new Map();
+for (const file of assets.filter((asset) => /\.(css|js)$/.test(asset))) {
+  const content = await readFile(path.join(root, file));
+  const version = createHash('sha256').update(content).digest('hex').slice(0, 12);
+  versionedAssets.set(file, { content, version });
+}
 const routes = new Map([...staticPages, ...assets].map((file) => [file, file]));
 for (const source of sources) {
   const output = source.replace(/\.md$/, '.html');
@@ -294,18 +303,19 @@ for (const source of sources) {
 
 const pages = new Map();
 for (const file of staticPages) {
-  let html = rewriteHtmlLinks(await readFile(path.join(root, file), 'utf8'), file, file, routes);
+  let html = await readFile(path.join(root, file), 'utf8');
   if (file === 'index.html') html = injectHome(html, model);
   const page = model.byPath.get(file);
   if (page) html = injectCourseShell(html, page, file, model);
-  pages.set(file, html);
+  pages.set(file, rewriteHtmlLinks(html, file, file, routes, versionedAssets));
 }
 for (const source of sources) {
   const output = routes.get(source);
   const filename = path.join(realRoot, source);
   if (await realpath(filename) !== filename) throw new Error(`Markdown source must not redirect to another path: ${source}`);
   const page = model.byPath.get(source);
-  pages.set(output, renderMarkdown(await readFile(filename, 'utf8'), source, output, routes, page, model));
+  const html = renderMarkdown(await readFile(filename, 'utf8'), source, output, page, model);
+  pages.set(output, rewriteHtmlLinks(html, source, output, routes, versionedAssets));
 }
 
 const outputRoot = path.join(await realpath(fileURLToPath(site)), 'dist');
@@ -319,7 +329,12 @@ for (const [file, html] of pages) {
   await writeFile(destination, html);
 }
 await mkdir(path.join(outputRoot, 'assets'));
-for (const file of assets) await cp(path.join(root, file), path.join(outputRoot, file));
+for (const file of assets) {
+  const destination = path.join(outputRoot, file);
+  const asset = versionedAssets.get(file);
+  if (asset) await writeFile(destination, asset.content);
+  else await cp(path.join(root, file), destination);
+}
 await writeFile(path.join(outputRoot, '.nojekyll'), '');
 await writeFile(path.join(outputRoot, 'course-build.json'), `${JSON.stringify({ subLessons: model.total, modules: model.modules.length })}\n`);
 console.log(`Built ${pages.size} course pages and ${assets.length} assets in site/dist`);
