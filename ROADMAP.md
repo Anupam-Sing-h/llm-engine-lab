@@ -2,17 +2,17 @@
 
 **What happens between typing a prompt and seeing the next token on your laptop?** By the end, you will have two engines you wrote, a benchmark you can repeat, and a way to decide whether a newly released model fits before downloading it.
 
-Use this page for learning order. Use the [course authoring guide and Sol prompts](SOL-HANDOFF.md) to build or update the materials. The [mission](MISSION.md) sets the scope: local inference, engine internals, and a first open-source investigation. The examples assume comfortable Python, new C, 6–10 hours per week, a Ryzen 7 5800H laptop with 16 GB RAM and a 4 GB GTX 1650, and a 16 GB M2 Mac.
+Use this page for phase context and exit criteria. The [course map](index.html) gives the page-by-page order, and the Previous and Next controls follow it. The [course authoring guide and Sol prompts](SOL-HANDOFF.md) covers how to build or update the materials. The [mission](MISSION.md) sets the scope: local inference, engine internals, and a first open-source investigation. The examples assume comfortable Python, new C, 6–10 hours per week, a Ryzen 7 5800H laptop with 16 GB RAM and a 4 GB GTX 1650, and a 16 GB M2 Mac.
 
 ## Choose a starting point
 
-- **First session.** Open [Lesson 0001](lessons/0001-what-actually-happens-when-you-run-a-model.html), then follow the [first-run instructions](phase-1-read-llama2c/01-first-run.md). Save the prompt, output, and command. Return to the shapes and attention math with that run in mind.
-- **Already through Lesson 0004?** Try the four-position [KV-cache lab](labs/0004-kv-cache/README.md) from memory. Then take [Lesson 0005](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0005-prefill-and-decode.html) and compare the time to first token for two prompt lengths.
+- **First session.** Start with the [Lesson 0001 preview](lessons/0001-what-actually-happens-when-you-run-a-model.html), then open [Foundations](phase-0-foundations/README.md).
+- **Already through Lesson 0004?** Try the four-position [KV-cache lab](labs/0004-kv-cache/README.md) from memory. Read [Memory bandwidth](phase-2-core-concepts/05-memory-bandwidth.md), then use [Lesson 0005](lessons/0005-prefill-and-decode.html) to compare time to first token for two prompt lengths.
 - **Building the course with Sol?** Find the next authoring check in the [handoff](SOL-HANDOFF.md#assignment-ledger). The [FP32 verification record](phase-3-build-numpy/tests/RESULTS.md) gives the pinned baseline for the first run and later engine checks.
 
 ## Phase order and time budget
 
-The numbered units below give the study order within each phase. They are curriculum identifiers. Existing HTML lesson numbers and URLs stay useful. Times are study estimates for the core, including labs and debugging. Adjust them after your first two weeks of actual sessions.
+The tables below list the main exercises. Some unit numbers also appear in past lab records. The [course map](index.html#course-map) lists every page in order and estimates time per page. The study hours below also allow time for builds and debugging.
 
 | Phase | What you carry into the next phase | Study hours |
 | --- | --- | ---: |
@@ -21,8 +21,8 @@ The numbered units below give the study order within each phase. They are curric
 | 2 · Build the pieces | Small calculations for token IDs, attention, sampling, cache size, timing, and quantization error | 12–18 |
 | 3 · Assemble the NumPy engine | A Stories15M generator checked against the FP32 C engine | 16–24 |
 | 4 · Port and profile | A C generator, its correctness checks, and one measured optimization | 12–20 |
-| 5 · Run production engines | A GGUF inspector, a quantized block implementation, hardware measurements, and architecture comparisons | 16–26 |
-| 6 · Investigate and contribute | A model-fit decision and a reproducible upstream investigation | 6–12 |
+| 5 · Run production engines | A GGUF inspector, a quantized block implementation, hardware measurements, and a model-fit decision | 16–26 |
+| 6 · Investigate and contribute | A reproducible upstream investigation and a portfolio | 6–12 |
 
 A typical week has two short visual lessons, one longer build session, and a short return to a previous exercise. Give debugging time to the first point where expected and observed values differ. At the end of each phase, repeat the exit exercise on a changed input without the walkthrough. Record your own result in [the lab log](LOG.md). A published lesson and a completed learner exercise are separate milestones.
 
@@ -52,9 +52,10 @@ Use the [foundations chapters](phase-0-foundations/README.md) and the [one-head 
 
 | Unit | Question | Exercise and evidence |
 | --- | --- | --- |
-| 0.1 | Which program reads the weights? | Draw the path through the app or CLI, runtime, backend, checkpoint, and tokenizer. Build the FP32 C runner and generate a short greedy continuation on CPU. Record the toolchain and model identity. |
-| 0.2 | What does a tensor shape tell me? | [Index one embedding row in Python and C](phase-0-foundations/03-math-toolkit.md#row-major-indexing), multiply the same matrix by a vector, and translate element counts into bytes. Explain shape, dtype, row order, and stride using the same numbers. |
-| 0.3 | How does one token use earlier tokens? | Draw embeddings, normalization, queries, keys, values, causal masking, softmax, residuals, the feed-forward network, and logits. Calculate one head on a tiny prefix and predict which future position must be masked. |
+| Preview and generation loop | Which program reads the weights? | Draw the path through the app or CLI, runtime, backend, checkpoint, and tokenizer. |
+| Transformer anatomy | How does one token use earlier tokens? | Draw embeddings, normalization, queries, keys, values, causal masking, softmax, residuals, the feed-forward network, and logits. Calculate one head on a tiny prefix and predict which future position must be masked. |
+| Math toolkit | What does a tensor shape tell me? | [Index one embedding row in Python and C](phase-0-foundations/03-math-toolkit.md#row-major-indexing), multiply the same matrix by a vector, and translate element counts into bytes. Explain shape, dtype, row order, and stride using the same numbers. |
+| Setup and first run | Can I run the engine on my CPU? | [Build the FP32 C runner](phase-0-foundations/04-environment-setup-windows.md) and [generate a short greedy continuation](phase-1-read-llama2c/01-first-run.md). Record the command, prompt, output, toolchain, and model identity. |
 
 **Exit exercise.** Trace one generated token from its input ID to its next-token scores. Given a second small config, calculate its embedding bytes and head dimensions. State how weight tying changes the parameter count.
 
@@ -72,7 +73,7 @@ Follow the [source tour and exercises](phase-1-read-llama2c/README.md). Keep a p
 
 ## Phase 2 · Test the pieces before assembling them
 
-Use the [concept chapters](phase-2-core-concepts/README.md) as references. The batching and MoE chapters introduce questions that return after the production benchmark in Phase 5.
+Start each lesson with its [concept chapter](phase-2-core-concepts/README.md), then use the exercises below. Revisit the batching and MoE calculations when you interpret your Phase 5 measurements.
 
 | Unit | Question | Exercise and evidence |
 | --- | --- | --- |
@@ -81,6 +82,8 @@ Use the [concept chapters](phase-2-core-concepts/README.md) as references. The b
 | 2.3 | What work does a KV cache save? | Use [Lesson 0004](lessons/0004-the-kv-cache.html). Build one head, replay a prefix, then cache K and V. Compare outputs, projections, and score counts. Derive cache bytes from layers, KV heads, head dimension, positions, element size, and sequence count. |
 | 2.4 | Why does a longer prompt delay the first token? | Use [Lesson 0005](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0005-prefill-and-decode.html) and the [CPU timing lab](labs/0005-prefill-decode/README.md). Keep the generated-token count fixed and vary the prompt length. Compare model setup, prefill, time to first token, and subsequent decode. |
 | 2.5 | Which bytes and operations set the speed limit? | Use [Lesson 0006](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0006-bandwidth-and-quantization.html) and the [CPU bandwidth and quantization lab](labs/0006-bandwidth-quantization/README.md). Measure copy bandwidth, estimate batch-one decode at two context lengths, and quantify reconstruction error before and after changing one weight. Explain when the estimate is optimistic. |
+| Batching and serving | How does the scheduler share time and memory? | In [Batching and serving](phase-2-core-concepts/06-batching.md), reuse the KV lab's prefix-sharing exercise for two requests. Simulate continuous batching, paged KV allocation, and eviction at a small token budget. Draw the schedule and page ownership. Compare first-token latency and total tokens served for a short request and a long request. |
+| MoE and speculative decoding | How much work does each emitted token take? | Use [MoE and speculative decoding](phase-2-core-concepts/07-moe-and-speculative.md) to trace routing and draft verification. Read a config for grouped-query, sliding-window, or hybrid attention. Identify which layers retain growing state. Distinguish stored weights from active work. Count proposed, accepted, and emitted tokens. Explain how draft cost and acceptance affect speed. |
 
 **Exit exercise.** Before running a new prompt, predict the effect of doubling its length on KV bytes, prefill work, and decode work per token. Explain your measurements using the runner's actual loop. A token-at-a-time teaching implementation and a batched prefill kernel do different work per invocation.
 
@@ -115,14 +118,15 @@ Start with the [production feature labs](phase-5-real-features/README.md). Use o
 
 | Unit | Investigation | Deliverable |
 | --- | --- | --- |
-| 5.1 | Follow a published model through its config, tokenizer, chat template, tensor files, and GGUF conversion. Read GGUF metadata, alignment, tensor names, shapes, offsets, and types. | A GGUF inspector checked against an upstream reader. Render one chat turn and inspect its token IDs and special tokens. Record the source revision for each artifact. |
-| 5.2 | Implement Q8_0 block decoding and use it in a dot product. Inspect a four-bit GGUF and its mix of tensor types. | Compare a known block with upstream, then report file bytes, actual bits per weight, numeric error, and speed for two formats of the same model. |
+| 5.1 | Read GGUF metadata, alignment, tensor names, shapes, offsets, and types. | A GGUF inspector checked against an upstream reader. |
+| 5.2 | Implement Q8_0 block decoding and use it in a dot product. [Inspect the model artifacts](phase-5-real-features/inspection.md), then [verify the block](phase-5-real-features/quantization.md). | Follow the model through its config, tokenizer, chat template, tensor files, and GGUF conversion. Record source revisions, render a chat turn, and inspect its token IDs and special tokens. Inspect the tensor types in a four-bit GGUF. Compare a known block with upstream, then report file bytes, actual bits per weight, numeric error, and speed for two formats of the same model. |
 | 5.3 | Run the same small GGUF with llama.cpp on Ryzen CPU, supported GTX offload, and M2 Metal. Sweep one variable at a time, including context depth or offloaded layers. | Separate prompt and generation rates, peak memory, and offloaded layers actually reported. Explain a bend, plateau, or failed allocation from the logs. Mark any unavailable backend as unmeasured. |
 | 5.4 | Repeat a long shared prompt on the M2 with MLX-LM prompt caching. Connect the observed timing change to the KV lab. | Compare cold and reused-prefix time to first token and decode rate. Record model revision, conversion, quantization, and cache settings when comparing runtimes. |
-| 5.5 | Read a config for grouped-query, sliding-window, or hybrid attention. Trace one MoE routing step and one draft/verify step on paper. | Identify which layers retain growing state, distinguish stored weights from active work, and count proposed, accepted, and emitted tokens on a toy trace. Explain how draft cost and acceptance affect speed. |
-| 5.6 | Reuse the Phase 2 prefix-sharing exercise for two requests. Simulate continuous batching, paged KV allocation, and eviction at a small token budget. | Draw the schedule and page ownership. Compare first-token latency and total tokens served for a short and a long request. |
+| Capstone | In [Will it fit?](lessons/capstone-will-it-fit.html), select an exact Inkling 2 Mini quantized file and context. Account for shared loop weights, repeated layer applications, active experts, and optional drafter or vision components. | A fit verdict for each setup, a conditional speed estimate, and the largest uncertainty. Use a smaller runnable model to test your method if the target exceeds available memory. |
 
 **Exit exercise.** Pick a model artifact and context length. Predict which configurations fit, budget weights, KV, scratch space, runtime and OS headroom, and compare the predictions with the available hardware. Keep disk bytes, resident RAM, dedicated VRAM, and unified memory distinct.
+
+For Inkling, the publisher describes 24 stored decoder layers and 48 layer applications per token. That distinction makes it a useful test of any estimate based on a single parameter count. Check the selected file listing before each sizing exercise. [Publisher's model card](https://thinkingmachines.ai/model-card/inkling-2-mini/) · [GGUF artifacts](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/tree/main)
 
 ## Phase 6 · Answer the hardware question and investigate upstream
 
@@ -130,13 +134,11 @@ Use the [contribution guide](phase-6-contribute/README.md) and carry forward one
 
 | Unit | Work | Evidence |
 | --- | --- | --- |
-| 6.1 | Revisit Inkling 2 Mini. Select an exact quantized file and context. Account for shared loop weights, repeated layer applications, active experts, and optional drafter or vision components. | A fit verdict for each setup, a conditional speed estimate, and the largest uncertainty. Use a smaller runnable model to test your method if the target exceeds available memory. |
-| 6.2 | Build a pinned llama.cpp or MLX-LM revision and trace the relevant loader, operator, backend, and test. Investigate a documentation gap, numerical mismatch, or performance surprise. | A local issue or patch draft with the smallest reproducer, expected and observed results, environment, and relevant upstream test results. |
-| 6.3 | Give someone the commands and evidence needed to challenge your conclusion. | A compact portfolio with the C probe, both engines, parity results, hardware table, model-fit decision, and investigation. A well-reproduced issue satisfies the contribution goal. |
+| 6.1 | Build a pinned llama.cpp or MLX-LM revision and trace the relevant loader, operator, backend, and test. | Record the revision, build commands, and test results. |
+| 6.2 | Read the [Vulkan offload investigation](phase-6-contribute/vulkan-offload.md). Then investigate a documentation gap, numerical mismatch, or performance surprise. | A local issue or patch draft with the smallest reproducer, expected and observed results, environment, and relevant upstream test results. |
+| 6.3 | Use [Course complete](phase-6-contribute/04-course-complete.md) to give someone the commands and evidence needed to check your conclusion. | A compact portfolio with the C probe, both engines, parity results, hardware table, model-fit decision, and investigation. A well-reproduced issue satisfies the contribution goal. |
 
 **Exit exercise.** Pick an unfamiliar model revision and write a fit decision before downloading its weights. Name the artifact or runtime setting most likely to change the decision. Give a second reader the instructions from unit 6.2 and check whether they can reproduce the observation.
-
-For Inkling, the publisher describes 24 stored decoder layers and 48 layer applications per token. That distinction makes it a useful test of any estimate based on a single parameter count. Check the selected file listing before each sizing exercise. [Publisher's model card](https://thinkingmachines.ai/model-card/inkling-2-mini/) · [GGUF artifacts](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/tree/main)
 
 ## Electives and new releases
 

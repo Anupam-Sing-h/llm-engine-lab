@@ -49,7 +49,7 @@ Concatenate the 6 heads' outputs → `Wo[l] @ (...)` → add to `x`.
 
 The current query scores each visible key. Softmax gives one weight to each visible position, and the corresponding values supply the vectors to add. Work through all three projections and the weighted sum with two-number vectors in [Follow one attention head](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html).
 
-**GQA (grouped-query attention).** In big models there are fewer K/V heads than Q heads (e.g. 32 Q heads, 8 KV heads). Groups of Q heads share one K/V head. Why: K and V for every position get *cached* (next document explains the cache), so shrinking K/V heads shrinks the cache 4×. Stories15M has 6 = 6 (no GQA), but you'll see the general formula when you read `run.c`, and real models in Phase 2 doc 02.
+**GQA (grouped-query attention).** In big models there are fewer K/V heads than Q heads (e.g. 32 Q heads, 8 KV heads). Groups of Q heads share one K/V head. The engine caches K and V for every position, so using eight K/V heads instead of 32 cuts the cache to a quarter of its size. Stories15M has 6 = 6 (no GQA). You'll see the general formula in `run.c` and examples from other models in [The KV cache](../phase-2-core-concepts/02-kv-cache.md).
 
 **RoPE (rotary position embedding).** Split each 48-number query and key into 24 pairs of coordinates. Rotate pair `i` by `pos × θ_i`, where the frequency `θ_i` decreases across pairs. When a query meets a key, the dot product sees the difference between their rotations. Upstream `run.c` computes the sines and cosines in `forward`, and the NumPy reference reads them from the checkpoint tables. [Upstream RoPE loop](https://github.com/karpathy/llama2.c/blob/master/run.c#L245-L260)
 

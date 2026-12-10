@@ -52,6 +52,6 @@ Much smaller than llama.cpp; Python layer (`mlx.core` ops) over Swift/Metal kern
 
 ## 5. What "done" looks like
 
-There's no completion state — that's honest, not defeatist. The lab's exit criterion from ROADMAP.md: navigate the tree without a map, and describe a change you could make and why it belongs. A merged PR is a bonus; a well-triaged issue thread is equally real.
+Use the [Vulkan offload case study](vulkan-offload.md) as a worked example, then use [Course complete](04-course-complete.md) to assemble your portfolio. Include your probe, both engines, the parity results, the hardware table, and one investigation that someone else can reproduce. You should be able to navigate the source tree and explain why your proposed change belongs there. A well-triaged issue meets the contribution goal.
 
 One last reframe before you go: the lab started with you *asking what hardware you need*. You now know the answer is a formula, not a spec sheet — bandwidth ÷ bytes, with GQA, quant blocks, and cache sizes as the terms. When the next model drops (looped MoE or otherwise), you won't ask "what do I need to run it" — you'll compute it, and when the guides disagree with your arithmetic, you'll know which to trust.

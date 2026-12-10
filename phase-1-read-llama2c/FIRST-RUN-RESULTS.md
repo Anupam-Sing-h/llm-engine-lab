@@ -21,7 +21,7 @@ With Chromium at 375 and 1100 pixels, the course home opened Lesson 0001. Its lo
 
 The [Apple silicon first run](#apple-silicon-first-run) has its own resume commands.
 
-Continue from this run with [unit 0.2](../phase-0-foundations/03-math-toolkit.md#row-major-indexing). Use one small matrix in Python and C to predict a row-major offset and check it against the values each program prints.
+To review how the runner indexes the embedding table, use the [row-major indexing exercise](../phase-0-foundations/03-math-toolkit.md#row-major-indexing). Use one small matrix in Python and C to predict an offset and check it against the values each program prints.
 
 ## Unit 0.3 · Causal attention and Phase 0 exit
 

@@ -2,9 +2,10 @@
 
 Read `run.c`, a complete FP32 engine in one C file. Follow checkpoint loading, tokenization, the forward pass, sampling, and generation. The upstream `runq.c` is a separate implementation for quantized checkpoints.
 
+You built and ran the runner at the end of Foundations. This phase reads it from the outside in and adds probes. Keep the [recorded first run](FIRST-RUN-RESULTS.md) nearby as the baseline you are explaining.
+
 | Start here | Exercise |
 | --- | --- |
-| [First run](01-first-run.md) | Build the runner, generate a short story, and measure a baseline |
 | [Unit 1.1 · Checkpoint and buffer lifetimes](02-guided-tour-of-run-c.md#unit-11--checkpoint-and-buffer-lifetimes) | Predict an embedding offset and print the corresponding FP32 value in C |
 | [Unit 1.2 · Generation loop](02-guided-tour-of-run-c.md#unit-12--trace-the-generation-loop) | Trace two positions and find where the prompt ends and sampling starts |
 | [Unit 1.3 · Logits probe and exercises](03-exercises.md#unit-13--capture-a-reusable-probe) | Export complete logits and inspect the prompt boundary. E2 and E4 carry into later phases |

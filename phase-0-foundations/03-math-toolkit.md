@@ -47,7 +47,7 @@ Multiply the same matrix by `[1, 0, -1]` on paper. Each output entry is the firs
 1. If you step down one row and stay in the same column, how many elements and bytes do you move?
 2. If each element takes two bytes, what stays the same about the index and what changes about the byte offset?
 
-Next, [follow one attention head](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html) in unit 0.3.
+To revisit the dot products in context, see [Follow one attention head](../lessons/foundations-one-attention-head.html).
 
 ## 2. The supporting cast
 

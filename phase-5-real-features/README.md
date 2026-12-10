@@ -10,7 +10,7 @@ Three features separate a toy from an engine: a real container format, int4-clas
 
 **Exit criteria** (ROADMAP.md): parse GGUF by hand; explain Q8_0 blocks and dequant-in-matmul; explain your measured offload cliff in bandwidth terms.
 
-Do the docs in order — 01 is pure parsing (a rest day), 02 is real engine code, 03 is the hardware day. This is the phase where the 4 GB ceiling and the M2 stop being constraints and start being instruments.
+Do them in this order: 01 parsing, 02 implementation, the [artifact inspection](inspection.md), the [Q8_0 block check](quantization.md), then 03 hardware. Finish with the optional [M2 prompt-cache experiment](mlx.md) and the [capstone](../lessons/capstone-will-it-fit.html). That is the phase where the 4 GB ceiling and the M2 stop being constraints and start being instruments.
 
 ## Reproduce the SmolLM2 run
 
