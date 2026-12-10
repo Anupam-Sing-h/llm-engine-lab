@@ -51,4 +51,4 @@ The last column uses file size as a rough proxy for weight traffic. Divide the m
 
 Keep the three outputs. In the [sampling lesson](https://anupam-sing-h.github.io/llm-engine-lab/lessons/0003-softmax-and-sampling.html), trace what temperature does to the logits before you explain changes in the stories.
 
-Follow [one attention head](https://anupam-sing-h.github.io/llm-engine-lab/lessons/foundations-one-attention-head.html) in Unit 0.3, then start the [guided source tour](02-guided-tour-of-run-c.md#unit-11--checkpoint-and-buffer-lifetimes) in Unit 1.1. Bring the command you ran, your throughput notes, and a sketch of which stages repeat for each position.
+Bring the command you ran, your throughput notes, and a sketch of which stages repeat for each position to [Read the C engine](README.md). If you need to review the attention calculation, revisit [Follow one attention head](../lessons/foundations-one-attention-head.html).

@@ -1,0 +1,128 @@
+.reading-nav {
+  border-bottom: 1px solid var(--rule);
+  background: var(--card);
+}
+
+.reading-nav nav {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.3rem;
+  row-gap: .45rem;
+  align-items: baseline;
+  max-width: 54rem;
+  padding: .8rem clamp(1rem, 4vw, 2rem);
+  margin: 0 auto;
+  font: .85rem/1.55 system-ui, sans-serif;
+}
+
+.reading-brand {
+  margin-right: auto;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.reading {
+  box-sizing: border-box;
+  max-width: 52rem;
+  margin-inline: auto;
+  padding: clamp(1.4rem, 5vw, 3.2rem) clamp(1rem, 4vw, 2rem) 4rem;
+  overflow-wrap: anywhere;
+}
+
+.reading h1 {
+  max-width: 28ch;
+  font-size: clamp(1.8rem, 4vw, 2.65rem);
+}
+
+.reading article a,
+.reading-footer a {
+  text-decoration: underline;
+  text-underline-offset: .14em;
+}
+
+.reading :target {
+  scroll-margin-top: 1.2rem;
+}
+
+.reading h1:target,
+.reading h2:target,
+.reading h3:target {
+  border-inline-start: .2rem solid var(--accent);
+  padding-inline-start: .5rem;
+}
+
+.reading-toc {
+  margin: 1.15rem 0 1.6rem;
+  background: var(--card);
+}
+
+.reading-toc ul {
+  list-style: none;
+  margin: .7rem 0 0;
+  padding: 0;
+}
+
+.reading-toc li + li {
+  margin-top: .3rem;
+}
+
+.reading-toc .reading-h3 {
+  padding-inline-start: 1rem;
+  font-size: .92em;
+}
+
+.reading-table {
+  overflow-x: auto;
+  margin-block: 1.1rem;
+}
+
+.reading-table table {
+  min-width: min-content;
+  margin: 0;
+  overflow-wrap: normal;
+}
+
+.reading img {
+  max-width: 100%;
+  height: auto;
+}
+
+.reading pre code {
+  padding: 0;
+  font-size: inherit;
+}
+
+.reading-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem 1.1rem;
+}
+
+.reading-skip {
+  position: absolute;
+  inset: .5rem auto auto .5rem;
+  transform: translateY(-200%);
+  background: var(--paper);
+  padding: .4rem .7rem;
+}
+
+.reading-skip:focus {
+  transform: none;
+}
+
+.reading :focus-visible,
+.reading-nav :focus-visible,
+.reading-skip:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 3px;
+}
+
+@media print {
+  .reading-nav, .reading-toc, .reading-footer, .reading-skip {
+    display: none;
+  }
+
+  .reading pre {
+    white-space: pre-wrap;
+  }
+}

@@ -1,0 +1,1110 @@
+{
+  "version": 1,
+  "title": "LLM Engine Lab",
+  "description": "A guided path from running a local model to reading, building, and profiling an inference engine.",
+  "modules": [
+    {
+      "id": "m0",
+      "title": "Foundations",
+      "slug": "foundations",
+      "summary": "Run a real model, follow one token, and build the tensor and math vocabulary the rest of the course uses.",
+      "lessons": [
+        {
+          "id": "m0-preview",
+          "title": "Preview: What happens when you run a model?",
+          "slug": "course-preview",
+          "objectives": [
+            "Follow a request from prompt text to the first generated token.",
+            "Estimate how model weights and memory bandwidth affect a local run."
+          ],
+          "takeaways": [
+            "The tokenizer converts the prompt to IDs, and the engine uses the model weights to score the next token.",
+            "Checkpoint size and memory bandwidth help explain which models fit and how fast they run."
+          ],
+          "prerequisites": [],
+          "subLessons": [
+            {
+              "id": "m0-preview-s1",
+              "title": "Practice: Follow one request",
+              "slug": "practice-follow-one-request",
+              "path": "lessons/0001-what-actually-happens-when-you-run-a-model.html",
+              "kind": "practice",
+              "minutes": 20
+            }
+          ]
+        },
+        {
+          "id": "m0-l1",
+          "title": "Start here",
+          "slug": "start-here",
+          "objectives": [
+            "Describe the Phase 0 study loop: read, predict, and run.",
+            "Write a starting question and set up a lab log before touching code."
+          ],
+          "takeaways": [
+            "Foundations alternates reading with a real CPU run.",
+            "Write your opening answer now; you will revise it at the end of the module."
+          ],
+          "prerequisites": [
+            "m0-preview-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m0-l1-s1",
+              "title": "Phase 0 overview",
+              "slug": "phase-0-overview",
+              "path": "phase-0-foundations/README.md",
+              "kind": "read",
+              "minutes": 10
+            }
+          ]
+        },
+        {
+          "id": "m0-l2",
+          "title": "What an LLM actually is",
+          "slug": "what-an-llm-actually-is",
+          "objectives": [
+            "Trace a prompt from text to token IDs, logits, and one sampled token.",
+            "Estimate checkpoint size from parameter count and bytes per weight."
+          ],
+          "takeaways": [
+            "A checkpoint is mostly weights; the engine supplies the generation loop.",
+            "Generation is prompt prefill followed by repeated decode steps."
+          ],
+          "prerequisites": [
+            "m0-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m0-l2-s1",
+              "title": "Read: What an LLM actually is",
+              "slug": "read-what-an-llm-actually-is",
+              "path": "phase-0-foundations/01-what-an-llm-actually-is.md",
+              "kind": "read",
+              "minutes": 25
+            }
+          ]
+        },
+        {
+          "id": "m0-l3",
+          "title": "Transformer anatomy",
+          "slug": "transformer-anatomy",
+          "objectives": [
+            "Name the tensors in a transformer block and the shape of each one.",
+            "Follow queries, keys, values, causal masking, and the output projection for one attention head."
+          ],
+          "takeaways": [
+            "Attention mixes values using query-key scores.",
+            "The KV cache later stores the keys and values this block produces."
+          ],
+          "prerequisites": [
+            "m0-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m0-l3-s1",
+              "title": "Read: Transformer anatomy",
+              "slug": "read-transformer-anatomy",
+              "path": "phase-0-foundations/02-transformer-anatomy.md",
+              "kind": "read",
+              "minutes": 30
+            },
+            {
+              "id": "m0-l3-s2",
+              "title": "Worked example: Follow one attention head",
+              "slug": "follow-one-attention-head",
+              "path": "lessons/foundations-one-attention-head.html",
+              "kind": "practice",
+              "minutes": 25
+            }
+          ]
+        },
+        {
+          "id": "m0-l4",
+          "title": "Math toolkit",
+          "slug": "math-toolkit",
+          "objectives": [
+            "Multiply a matrix by a vector and predict the work it takes.",
+            "Convert parameter counts to bytes and estimate a bandwidth ceiling."
+          ],
+          "takeaways": [
+            "Most inference work is matrix-vector multiplication.",
+            "The roofline explains why memory bandwidth limits batch-one decode."
+          ],
+          "prerequisites": [
+            "m0-l3-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m0-l4-s1",
+              "title": "Read: Math toolkit",
+              "slug": "read-math-toolkit",
+              "path": "phase-0-foundations/03-math-toolkit.md",
+              "kind": "read",
+              "minutes": 30
+            }
+          ]
+        },
+        {
+          "id": "m0-l5",
+          "title": "Set up the CPU runner",
+          "slug": "set-up-the-cpu-runner",
+          "objectives": [
+            "Build the pinned C runner on Windows, WSL, or macOS.",
+            "Verify the compiler, checkpoint, and tokenizer paths before running."
+          ],
+          "takeaways": [
+            "A reproducible build is the baseline for every later measurement.",
+            "Keep model files outside the repository."
+          ],
+          "prerequisites": [
+            "m0-l4-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m0-l5-s1",
+              "title": "Read: Set up the CPU runner",
+              "slug": "read-set-up-the-cpu-runner",
+              "path": "phase-0-foundations/04-environment-setup-windows.md",
+              "kind": "read",
+              "minutes": 20
+            }
+          ]
+        },
+        {
+          "id": "m0-l6",
+          "title": "First run",
+          "slug": "first-run",
+          "objectives": [
+            "Generate a Stories15M continuation and record a baseline.",
+            "Separate model setup, prompt processing, and decode timing."
+          ],
+          "takeaways": [
+            "The first run gives you a real trace to compare with the code.",
+            "A benchmark without commands and artifact identity is not evidence."
+          ],
+          "prerequisites": [
+            "m0-l5-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m0-l6-s1",
+              "title": "Read: Run and measure TinyStories",
+              "slug": "read-run-and-measure-tinystories",
+              "path": "phase-1-read-llama2c/01-first-run.md",
+              "kind": "read",
+              "minutes": 60
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "title": "Read the C engine",
+      "slug": "read-the-c-engine",
+      "summary": "Read run.c from the outside in, then add probes that make its hidden state visible.",
+      "lessons": [
+        {
+          "id": "m1-l1",
+          "title": "Start here",
+          "slug": "start-here",
+          "objectives": [
+            "Describe the contract for reading run.c.",
+            "Locate the source tour and the exercises that follow."
+          ],
+          "takeaways": [
+            "Read structs and allocation before forward.",
+            "The annotated copy is the deliverable."
+          ],
+          "prerequisites": [
+            "m0-l6-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m1-l1-s1",
+              "title": "Phase 1 overview",
+              "slug": "phase-1-overview",
+              "path": "phase-1-read-llama2c/README.md",
+              "kind": "read",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "id": "m1-l2",
+          "title": "Guided tour of run.c",
+          "slug": "guided-tour-of-run-c",
+          "objectives": [
+            "Trace checkpoint loading, the generation loop, matmul, forward, tokenizer, and sampler.",
+            "Predict where a token's state lives at each step."
+          ],
+          "takeaways": [
+            "The engine is a small set of loops over flat arrays.",
+            "Every later optimization changes one of these loops."
+          ],
+          "prerequisites": [
+            "m1-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m1-l2-s1",
+              "title": "Read: Guided tour of run.c",
+              "slug": "read-guided-tour-of-run-c",
+              "path": "phase-1-read-llama2c/02-guided-tour-of-run-c.md",
+              "kind": "read",
+              "minutes": 120
+            }
+          ]
+        },
+        {
+          "id": "m1-l3",
+          "title": "Capture a reusable probe",
+          "slug": "capture-a-reusable-probe",
+          "objectives": [
+            "Instrument the runner to export IDs, logits, and intermediate values.",
+            "Use the probe to catch a plausible but wrong result."
+          ],
+          "takeaways": [
+            "Probes turn reading into evidence.",
+            "Keep the probe for the NumPy and C builds."
+          ],
+          "prerequisites": [
+            "m1-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m1-l3-s1",
+              "title": "Read: Exercises",
+              "slug": "read-exercises",
+              "path": "phase-1-read-llama2c/03-exercises.md",
+              "kind": "read",
+              "minutes": 90
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "title": "Core concepts",
+      "slug": "core-concepts",
+      "summary": "Test each piece of the engine in isolation: tokens, sampling, cache, prefill, bandwidth, quantization, and modern serving.",
+      "lessons": [
+        {
+          "id": "m2-l1",
+          "title": "Start here",
+          "slug": "start-here",
+          "objectives": [
+            "Map the seven core concepts and the order you will meet them.",
+            "Choose the measurement drill for each concept."
+          ],
+          "takeaways": [
+            "Each concept is paired with a measurement.",
+            "Do the drills; reading alone will not expose a wrong mental model."
+          ],
+          "prerequisites": [
+            "m1-l3-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l1-s1",
+              "title": "Phase 2 overview",
+              "slug": "phase-2-overview",
+              "path": "phase-2-core-concepts/README.md",
+              "kind": "read",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "id": "m2-l2",
+          "title": "Tokenization",
+          "slug": "tokenization",
+          "objectives": [
+            "Explain byte-level BPE training and encoding.",
+            "Inspect special tokens, chat templates, and tokenizer pathologies."
+          ],
+          "takeaways": [
+            "Token IDs are the model's real input.",
+            "Most 'the model is weird about spaces' bugs start in the tokenizer."
+          ],
+          "prerequisites": [
+            "m2-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l2-s1",
+              "title": "Read: Tokenization",
+              "slug": "read-tokenization",
+              "path": "phase-2-core-concepts/01-tokenization.md",
+              "kind": "read",
+              "minutes": 45
+            },
+            {
+              "id": "m2-l2-s2",
+              "title": "Practice: The tokenizer",
+              "slug": "practice-the-tokenizer",
+              "path": "lessons/0002-the-tokenizer.html",
+              "kind": "practice",
+              "minutes": 60
+            },
+            {
+              "id": "m2-l2-s3",
+              "title": "Lab: Build a byte-level BPE tokenizer",
+              "slug": "lab-byte-level-bpe",
+              "path": "labs/0002-tokenizer/README.md",
+              "kind": "lab",
+              "minutes": 90
+            }
+          ]
+        },
+        {
+          "id": "m2-l3",
+          "title": "Sampling",
+          "slug": "sampling",
+          "objectives": [
+            "Turn logits into probabilities with a stable softmax.",
+            "Compare greedy, temperature, top-k, top-p, and min-p."
+          ],
+          "takeaways": [
+            "Sampling changes the feel of a model without changing its weights.",
+            "Hold the draw fixed to isolate one filter at a time."
+          ],
+          "prerequisites": [
+            "m2-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l3-s1",
+              "title": "Read: Sampling",
+              "slug": "read-sampling",
+              "path": "phase-2-core-concepts/03-sampling.md",
+              "kind": "read",
+              "minutes": 30
+            },
+            {
+              "id": "m2-l3-s2",
+              "title": "Practice: Softmax and sampling",
+              "slug": "practice-softmax-and-sampling",
+              "path": "lessons/0003-softmax-and-sampling.html",
+              "kind": "practice",
+              "minutes": 25
+            }
+          ]
+        },
+        {
+          "id": "m2-l4",
+          "title": "The KV cache",
+          "slug": "the-kv-cache",
+          "objectives": [
+            "Explain what the cache saves and what it costs.",
+            "Size a cache from layers, KV heads, head dimension, positions, and dtype."
+          ],
+          "takeaways": [
+            "The cache trades memory for repeated attention work.",
+            "Prefix sharing and paging change the memory economics."
+          ],
+          "prerequisites": [
+            "m2-l3-s1",
+            "m0-l3-s2"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l4-s1",
+              "title": "Read: The KV cache",
+              "slug": "read-the-kv-cache",
+              "path": "phase-2-core-concepts/02-kv-cache.md",
+              "kind": "read",
+              "minutes": 45
+            },
+            {
+              "id": "m2-l4-s2",
+              "title": "Practice: What does the KV cache remember?",
+              "slug": "practice-what-does-the-kv-cache-remember",
+              "path": "lessons/0004-the-kv-cache.html",
+              "kind": "practice",
+              "minutes": 60
+            },
+            {
+              "id": "m2-l4-s3",
+              "title": "Lab: Build and measure a KV cache",
+              "slug": "lab-build-and-measure-a-kv-cache",
+              "path": "labs/0004-kv-cache/README.md",
+              "kind": "lab",
+              "minutes": 60
+            }
+          ]
+        },
+        {
+          "id": "m2-l5",
+          "title": "Prefill, decode, and bandwidth",
+          "slug": "prefill-decode-and-bandwidth",
+          "objectives": [
+            "Separate prefill from decode and count the forward passes.",
+            "Predict tokens per second from weight traffic and memory bandwidth."
+          ],
+          "takeaways": [
+            "Prefill is compute-heavy; batch-one decode is bandwidth-heavy.",
+            "Measure time to first token and decode rate separately."
+          ],
+          "prerequisites": [
+            "m2-l4-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l5-s1",
+              "title": "Read: Memory bandwidth",
+              "slug": "read-memory-bandwidth",
+              "path": "phase-2-core-concepts/05-memory-bandwidth.md",
+              "kind": "read",
+              "minutes": 45
+            },
+            {
+              "id": "m2-l5-s2",
+              "title": "Practice: Prompt processing and token generation",
+              "slug": "practice-prompt-processing-and-token-generation",
+              "path": "lessons/0005-prefill-and-decode.html",
+              "kind": "practice",
+              "minutes": 40
+            },
+            {
+              "id": "m2-l5-s3",
+              "title": "Lab: Time prompt processing and token generation",
+              "slug": "lab-time-prefill-and-decode",
+              "path": "labs/0005-prefill-decode/README.md",
+              "kind": "lab",
+              "minutes": 45
+            }
+          ]
+        },
+        {
+          "id": "m2-l6",
+          "title": "Quantization",
+          "slug": "quantization",
+          "objectives": [
+            "Quantize a group of weights and measure reconstruction error.",
+            "Read the common GGUF quantization names and their trade-offs."
+          ],
+          "takeaways": [
+            "Per-group scales contain outliers.",
+            "Fewer bytes per weight lower the bandwidth bill, but quality must be measured."
+          ],
+          "prerequisites": [
+            "m2-l5-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l6-s1",
+              "title": "Read: Quantization",
+              "slug": "read-quantization",
+              "path": "phase-2-core-concepts/04-quantization.md",
+              "kind": "read",
+              "minutes": 45
+            },
+            {
+              "id": "m2-l6-s2",
+              "title": "Practice: Bandwidth and one-vector quantization",
+              "slug": "practice-bandwidth-and-quantization",
+              "path": "lessons/0006-bandwidth-and-quantization.html",
+              "kind": "practice",
+              "minutes": 35
+            },
+            {
+              "id": "m2-l6-s3",
+              "title": "Lab: Bandwidth and one-vector quantization",
+              "slug": "lab-bandwidth-and-quantization",
+              "path": "labs/0006-bandwidth-quantization/README.md",
+              "kind": "lab",
+              "minutes": 30
+            }
+          ]
+        },
+        {
+          "id": "m2-l7",
+          "title": "Batching and serving",
+          "slug": "batching-and-serving",
+          "objectives": [
+            "Explain continuous batching and PagedAttention.",
+            "Identify when serving many users changes the bottleneck."
+          ],
+          "takeaways": [
+            "Batching reuses weights across requests.",
+            "Paged KV allocation reduces fragmentation and enables sharing."
+          ],
+          "prerequisites": [
+            "m2-l5-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l7-s1",
+              "title": "Read: Batching",
+              "slug": "read-batching",
+              "path": "phase-2-core-concepts/06-batching.md",
+              "kind": "read",
+              "minutes": 30
+            }
+          ]
+        },
+        {
+          "id": "m2-l8",
+          "title": "MoE and speculative decoding",
+          "slug": "moe-and-speculative-decoding",
+          "objectives": [
+            "Trace one MoE routing step and one draft-verify round.",
+            "Explain how each technique attacks the bandwidth wall."
+          ],
+          "takeaways": [
+            "MoE spends memory on many experts but compute on few.",
+            "Speculative decoding trades draft work for fewer target passes."
+          ],
+          "prerequisites": [
+            "m2-l7-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m2-l8-s1",
+              "title": "Read: MoE and speculative decoding",
+              "slug": "read-moe-and-speculative-decoding",
+              "path": "phase-2-core-concepts/07-moe-and-speculative.md",
+              "kind": "read",
+              "minutes": 40
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m3",
+      "title": "Build the NumPy engine",
+      "slug": "build-the-numpy-engine",
+      "summary": "Rebuild the engine in NumPy, one verified milestone at a time.",
+      "lessons": [
+        {
+          "id": "m3-l1",
+          "title": "Project brief",
+          "slug": "project-brief",
+          "objectives": [
+            "Set up the starter, reference, and test files.",
+            "State the rules for using the reference engine."
+          ],
+          "takeaways": [
+            "Work in work/, compare with reference/, never transcribe.",
+            "A fluent story is not proof; logits and token IDs are."
+          ],
+          "prerequisites": [
+            "m2-l8-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m3-l1-s1",
+              "title": "Read: Phase 3 project brief",
+              "slug": "read-phase-3-project-brief",
+              "path": "phase-3-build-numpy/README.md",
+              "kind": "read",
+              "minutes": 10
+            }
+          ]
+        },
+        {
+          "id": "m3-l2",
+          "title": "Milestones M0-M7",
+          "slug": "milestones-m0-m7",
+          "objectives": [
+            "Implement the loader, math helpers, attention, tokenizer, sampler, and generation loop.",
+            "Pass each milestone before moving to the next."
+          ],
+          "takeaways": [
+            "Each milestone has an acceptance test.",
+            "Indexing and numerical mistakes hide until you compare full vectors."
+          ],
+          "prerequisites": [
+            "m3-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m3-l2-s1",
+              "title": "Read: Phase 3 milestones",
+              "slug": "read-phase-3-milestones",
+              "path": "phase-3-build-numpy/STEPS.md",
+              "kind": "read",
+              "minutes": 180
+            }
+          ]
+        },
+        {
+          "id": "m3-l3",
+          "title": "Cross-check protocol",
+          "slug": "cross-check-protocol",
+          "objectives": [
+            "Build the C probe and compare fixed IDs and full logits.",
+            "Report cosine, maximum error, and the first differing stage."
+          ],
+          "takeaways": [
+            "Cross-check at every stage, not just the final text.",
+            "Record the command, artifact, and tolerance with every result."
+          ],
+          "prerequisites": [
+            "m3-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m3-l3-s1",
+              "title": "Read: Verification protocol",
+              "slug": "read-verification-protocol",
+              "path": "phase-3-build-numpy/tests/README.md",
+              "kind": "read",
+              "minutes": 60
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m4",
+      "title": "Port to C",
+      "slug": "port-to-c",
+      "summary": "Move the NumPy engine to C, prove parity, then profile and quantize one hot loop.",
+      "lessons": [
+        {
+          "id": "m4-l1",
+          "title": "Port plan and parity",
+          "slug": "port-plan-and-parity",
+          "objectives": [
+            "Port the loader, helpers, forward pass, tokenizer, sampler, and CLI.",
+            "Compare logits, greedy IDs, and grouped int8 output with the Python engine."
+          ],
+          "takeaways": [
+            "Memory control and portability are the point of the C port.",
+            "Profile one change at a time and keep the measurement."
+          ],
+          "prerequisites": [
+            "m3-l3-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m4-l1-s1",
+              "title": "Read: Phase 4 port and profile",
+              "slug": "read-phase-4-port-and-profile",
+              "path": "phase-4-port-to-c/README.md",
+              "kind": "read",
+              "minutes": 180
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m5",
+      "title": "Real engine features",
+      "slug": "real-engine-features",
+      "summary": "Read real model files, implement production quantization, measure GPU offload, and decide what fits.",
+      "lessons": [
+        {
+          "id": "m5-l1",
+          "title": "Start here",
+          "slug": "start-here",
+          "objectives": [
+            "Map the three production features and their build targets.",
+            "Choose the artifact and hardware for each measurement."
+          ],
+          "takeaways": [
+            "GGUF, block quantization, and offload separate a toy from an engine.",
+            "Record the backend and artifact identity with every run."
+          ],
+          "prerequisites": [
+            "m4-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l1-s1",
+              "title": "Phase 5 overview",
+              "slug": "phase-5-overview",
+              "path": "phase-5-real-features/README.md",
+              "kind": "read",
+              "minutes": 10
+            }
+          ]
+        },
+        {
+          "id": "m5-l2",
+          "title": "Read GGUF",
+          "slug": "read-gguf",
+          "objectives": [
+            "Parse a GGUF header, metadata table, and tensor directory.",
+            "Build a metadata dumper and inspect a real artifact."
+          ],
+          "takeaways": [
+            "GGUF is a typed key-value store plus a tensor directory.",
+            "Alignment and tensor types decide where the bytes live."
+          ],
+          "prerequisites": [
+            "m5-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l2-s1",
+              "title": "Read: The GGUF format",
+              "slug": "read-the-gguf-format",
+              "path": "phase-5-real-features/01-gguf-format.md",
+              "kind": "read",
+              "minutes": 60
+            }
+          ]
+        },
+        {
+          "id": "m5-l3",
+          "title": "Implement block quantization",
+          "slug": "implement-block-quantization",
+          "objectives": [
+            "Decode a Q8_0 block and use it in a dot product.",
+            "Inspect a four-bit GGUF and its mixed tensor types."
+          ],
+          "takeaways": [
+            "Q8_0 stores 32 int8 values with an FP16 scale.",
+            "Dequantize inside the matmul to keep the traffic low."
+          ],
+          "prerequisites": [
+            "m5-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l3-s1",
+              "title": "Read: Int-block quantization",
+              "slug": "read-int-block-quantization",
+              "path": "phase-5-real-features/02-int4-quantization.md",
+              "kind": "read",
+              "minutes": 90
+            }
+          ]
+        },
+        {
+          "id": "m5-l4",
+          "title": "Inspect the SmolLM2 artifacts",
+          "slug": "inspect-the-smollm2-artifacts",
+          "objectives": [
+            "Follow a source tensor and a chat turn into both GGUFs.",
+            "Check file identity, offsets, and chat-template IDs."
+          ],
+          "takeaways": [
+            "A tensor name and a byte offset are the two anchors.",
+            "Chat templates are part of the input contract."
+          ],
+          "prerequisites": [
+            "m5-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l4-s1",
+              "title": "Walkthrough: Inspecting the artifacts",
+              "slug": "walkthrough-inspecting-the-artifacts",
+              "path": "phase-5-real-features/inspection.md",
+              "kind": "practice",
+              "minutes": 30
+            }
+          ]
+        },
+        {
+          "id": "m5-l5",
+          "title": "Verify Q8_0 against upstream",
+          "slug": "verify-q8-0-against-upstream",
+          "objectives": [
+            "Compare a known Q8_0 block with upstream.",
+            "Reproduce the check on Windows."
+          ],
+          "takeaways": [
+            "A block-level comparison localizes quantization bugs.",
+            "Record the upstream revision with the result."
+          ],
+          "prerequisites": [
+            "m5-l3-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l5-s1",
+              "title": "Walkthrough: Q8_0 block comparison",
+              "slug": "walkthrough-q8-0-block-comparison",
+              "path": "phase-5-real-features/quantization.md",
+              "kind": "verify",
+              "minutes": 30
+            }
+          ]
+        },
+        {
+          "id": "m5-l6",
+          "title": "Measure GPU offload",
+          "slug": "measure-gpu-offload",
+          "objectives": [
+            "Run an offload sweep and separate prompt and generation rates.",
+            "Explain a plateau or failed allocation from the logs."
+          ],
+          "takeaways": [
+            "Offload buys a weighted average, not the maximum.",
+            "PCIe crossings stay cheap only while the activations are small."
+          ],
+          "prerequisites": [
+            "m5-l3-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l6-s1",
+              "title": "Read: GPU offload, measured",
+              "slug": "read-gpu-offload-measured",
+              "path": "phase-5-real-features/03-gpu-offload.md",
+              "kind": "read",
+              "minutes": 90
+            }
+          ]
+        },
+        {
+          "id": "m5-l7",
+          "title": "Optional: M2 prompt cache",
+          "slug": "optional-m2-prompt-cache",
+          "objectives": [
+            "Run the cold and reused-prefix experiment on Apple silicon.",
+            "Connect the timing change to the KV cache lesson."
+          ],
+          "takeaways": [
+            "Unified memory removes the PCIe cliff.",
+            "Prefix caching changes time to first token, not decode rate."
+          ],
+          "prerequisites": [
+            "m5-l6-s1",
+            "m2-l4-s2"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l7-s1",
+              "title": "Optional lab: M2 prompt cache",
+              "slug": "optional-lab-m2-prompt-cache",
+              "path": "phase-5-real-features/mlx.md",
+              "kind": "optional",
+              "minutes": 45,
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "m5-l8",
+          "title": "Capstone: Will it fit?",
+          "slug": "capstone-will-it-fit",
+          "objectives": [
+            "Budget weights, KV cache, scratch space, and runtime headroom.",
+            "Compare the estimate with the recorded GTX 1650 run."
+          ],
+          "takeaways": [
+            "Fit is an arithmetic decision, not a spec-sheet lookup.",
+            "The largest uncertainty belongs in the verdict."
+          ],
+          "prerequisites": [
+            "m5-l6-s1",
+            "m2-l4-s2"
+          ],
+          "subLessons": [
+            {
+              "id": "m5-l8-s1",
+              "title": "Capstone: Will it fit?",
+              "slug": "capstone-fit",
+              "path": "lessons/capstone-will-it-fit.html",
+              "kind": "capstone",
+              "minutes": 30
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m6",
+      "title": "Contribute",
+      "slug": "contribute",
+      "summary": "Turn the measurements into a reproducible investigation and a first upstream contribution.",
+      "lessons": [
+        {
+          "id": "m6-l1",
+          "title": "Build and navigate llama.cpp",
+          "slug": "build-and-navigate-llama-cpp",
+          "objectives": [
+            "Build llama.cpp from source and run its tests.",
+            "Navigate the loader, CPU, CUDA, Metal, sampling, and serving paths."
+          ],
+          "takeaways": [
+            "A passing local test suite is the entry ticket.",
+            "Small, evidence-backed diffs are the contribution."
+          ],
+          "prerequisites": [
+            "m5-l8-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m6-l1-s1",
+              "title": "Read: Phase 6 contribution guide",
+              "slug": "read-phase-6-contribution-guide",
+              "path": "phase-6-contribute/README.md",
+              "kind": "read",
+              "minutes": 90
+            }
+          ]
+        },
+        {
+          "id": "m6-l2",
+          "title": "Vulkan offload investigation",
+          "slug": "vulkan-offload-investigation",
+          "objectives": [
+            "Reproduce the vocabulary-projection measurement.",
+            "Trace the graph in a pinned build and draft a documentation change."
+          ],
+          "takeaways": [
+            "A well-reproduced issue is a real contribution.",
+            "Keep the exact build and artifact revision with the claim."
+          ],
+          "prerequisites": [
+            "m6-l1-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m6-l2-s1",
+              "title": "Case study: When the vocabulary projection moves to Vulkan",
+              "slug": "vulkan-vocabulary-projection",
+              "path": "phase-6-contribute/vulkan-offload.md",
+              "kind": "practice",
+              "minutes": 45
+            }
+          ]
+        },
+        {
+          "id": "m6-l3",
+          "title": "Course complete",
+          "slug": "course-complete",
+          "objectives": [
+            "Assemble the probe, engines, parity results, hardware table, and investigation.",
+            "Choose the next model or engine question to investigate."
+          ],
+          "takeaways": [
+            "You can now reason from bytes and bandwidth, not vibes.",
+            "The portfolio is the proof; keep it reproducible."
+          ],
+          "prerequisites": [
+            "m6-l2-s1"
+          ],
+          "subLessons": [
+            {
+              "id": "m6-l3-s1",
+              "title": "Course complete: your portfolio",
+              "slug": "portfolio",
+              "path": "phase-6-contribute/04-course-complete.md",
+              "kind": "summary",
+              "minutes": 10
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "reference": [
+    {
+      "id": "ref-roadmap",
+      "title": "Roadmap and exit criteria",
+      "slug": "roadmap",
+      "path": "ROADMAP.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-mission",
+      "title": "Mission",
+      "slug": "mission",
+      "path": "MISSION.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-log",
+      "title": "Lab log",
+      "slug": "lab-log",
+      "path": "LOG.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-resources",
+      "title": "Resource list",
+      "slug": "resource-list",
+      "path": "RESOURCES.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-glossary",
+      "title": "Inference glossary",
+      "slug": "inference-glossary",
+      "path": "resources/inference-glossary.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-labs",
+      "title": "Labs and recorded results",
+      "slug": "labs-and-results",
+      "path": "resources/labs-and-results.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-reading",
+      "title": "Reading list",
+      "slug": "reading-list",
+      "path": "resources/reading-list.md",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-one-law",
+      "title": "The One Law",
+      "slug": "the-one-law",
+      "path": "reference/the-one-law.html",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-tokenizer-card",
+      "title": "Tokenizer field guide",
+      "slug": "tokenizer-field-guide",
+      "path": "reference/tokenizer-cheatsheet.html",
+      "kind": "reference"
+    },
+    {
+      "id": "ref-first-run",
+      "title": "Recorded first run",
+      "slug": "recorded-first-run",
+      "path": "phase-1-read-llama2c/FIRST-RUN-RESULTS.md",
+      "kind": "evidence"
+    },
+    {
+      "id": "ref-core-labs",
+      "title": "Recorded core-lab checks",
+      "slug": "recorded-core-lab-checks",
+      "path": "phase-2-core-concepts/CORE-LABS-RESULTS.md",
+      "kind": "evidence"
+    },
+    {
+      "id": "ref-fp32",
+      "title": "FP32 verification record",
+      "slug": "fp32-verification-record",
+      "path": "phase-3-build-numpy/tests/RESULTS.md",
+      "kind": "evidence"
+    },
+    {
+      "id": "ref-prefill-results",
+      "title": "Prefill/decode results",
+      "slug": "prefill-decode-results",
+      "path": "labs/0005-prefill-decode/RESULTS.md",
+      "kind": "evidence"
+    },
+    {
+      "id": "ref-bandwidth-results",
+      "title": "Bandwidth/quantization results",
+      "slug": "bandwidth-quantization-results",
+      "path": "labs/0006-bandwidth-quantization/RESULTS.md",
+      "kind": "evidence"
+    },
+    {
+      "id": "ref-row-major",
+      "title": "Row-major run record",
+      "slug": "row-major-run-record",
+      "path": "labs/row-major/RESULTS.md",
+      "kind": "evidence"
+    }
+  ]
+}

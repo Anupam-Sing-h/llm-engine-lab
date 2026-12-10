@@ -13,6 +13,7 @@
   <p class="lede">Finish the prompt <em>The cat sat on the</em>. Four tokens have scores. Pick one by hand, then change the temperature and watch the same draw select a different ending.</p>
 
   <h2>Before you start</h2>
+  <p>If logits are new to you, read <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-0-foundations/01-what-an-llm-actually-is.md#2-what-the-forward-pass-returns">what the forward pass returns</a>. The <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/03-sampling.md#from-logits-to-a-draw">sampling chapter</a> shows the calculation behind the first exercise.</p>
   <p>Answer these two questions from memory. Retry any misses tomorrow.</p>
   <div class="quiz" id="warmup"></div>
 
@@ -64,11 +65,9 @@
   <h2>Check what stuck</h2>
   <p>Try the five questions from memory. Tomorrow, reset the quiz and explain any answer you missed before choosing it again.</p>
   <div class="quiz" id="quiz"></div>
-  <nav class="footer-nav" aria-label="Course navigation">
-    <p><a href="0002-the-tokenizer.html">Previous · The tokenizer</a> · <a href="../index.html">Course home</a></p>
-    <p><a href="0004-the-kv-cache.html">Next · The KV cache</a></p>
-    <p>For sampler order, repetition penalties, and a trace through the C engine, read <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/03-sampling.md">Phase 2 · Sampling</a>.</p>
-  </nav>
+  <div class="footer-nav">
+    <p>Compare your probabilities and choices with the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/CORE-LABS-RESULTS.md">recorded sampling check</a>. For the full sampler order, see the <a href="https://github.com/Anupam-Sing-h/llm-engine-lab/blob/main/phase-2-core-concepts/03-sampling.md#trace-the-sampler-in-an-engine">engine trace</a>.</p>
+  </div>
 </article>
 <script src="../assets/sampling-lab.js"></script>
 <script src="../assets/quiz.js"></script>

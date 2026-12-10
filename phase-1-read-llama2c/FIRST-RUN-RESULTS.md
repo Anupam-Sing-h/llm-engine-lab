@@ -21,7 +21,7 @@ With Chromium at 375 and 1100 pixels, the course home opened Lesson 0001. Its lo
 
 The [Apple silicon first run](#apple-silicon-first-run) has its own resume commands.
 
-Continue from this run with [unit 0.2](../phase-0-foundations/03-math-toolkit.md#row-major-indexing). Use one small matrix in Python and C to predict a row-major offset and check it against the values each program prints.
+To review how the runner indexes the embedding table, use the [row-major indexing exercise](../phase-0-foundations/03-math-toolkit.md#row-major-indexing). Use one small matrix in Python and C to predict an offset and check it against the values each program prints.
 
 ## Unit 0.3 · Causal attention and Phase 0 exit
 
@@ -53,7 +53,7 @@ cc -O2 -ffp-contract=off -o my_run my_run.c -lm
 ./run "${STORIES15M:-$HOME/models/stories15M.bin}" -z tokenizer.bin -i "One day" -n 3 -t 0
 ```
 
-Record the C offset and FP32 value for both index pairs and check each value against the file. Then [build the probe](../phase-3-build-numpy/tests/README.md#build-the-c-probe) and run the [Unit 1.3 commands](03-exercises.md#unit-13--capture-a-reusable-probe). Save the TSV rows and inspect the top five IDs and scores of each final logit row. Follow the [resume checks](#cpu-blocker-and-exact-resume-point) to compare `trace`, `replay`, and `greedy`.
+Record the C offset and FP32 value for both index pairs and check each value against the file. Then [build the probe](../phase-3-build-numpy/tests/README.md#build-the-c-probe) and run the [Unit 1.3 commands](03-exercises.md#unit-13--capture-a-reusable-probe). Save the TSV rows and inspect the top five IDs and scores of each final logit row. Follow the [Windows C verification](#fresh-c-verification-on-windows-cpu) to compare `trace`, `replay`, and `greedy`.
 
 ### Author verification on native Windows CPU
 

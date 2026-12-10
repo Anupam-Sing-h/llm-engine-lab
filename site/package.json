@@ -1,0 +1,15 @@
+{
+  "name": "llm-engine-lab-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "validate": "node validate-course.mjs",
+    "test": "node --test course.test.mjs"
+  },
+  "dependencies": {
+    "github-slugger": "2.0.0",
+    "markdown-it": "15.0.3",
+    "parse5": "8.1.1"
+  }
+}

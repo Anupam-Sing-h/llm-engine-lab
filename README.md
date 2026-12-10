@@ -33,7 +33,24 @@ A 4 GB VRAM ceiling is a feature for this curriculum. It forces you to understan
 
 For the recommended order, study-hour estimates, labs, and phase exit exercises, start with the [inference engine roadmap](ROADMAP.md). It covers the first Stories15M run, NumPy and C implementations, quantization, local hardware benchmarks, modern model architectures, and a contribution project.
 
+The [lab and results index](resources/labs-and-results.md) connects the interactive lessons to reproducible exercises and the course's measured results. Use the [inference glossary](resources/inference-glossary.md) for definitions and the [reading list](resources/reading-list.md) for topic-specific sources.
+
 To develop the materials with 6.2 Sol, use the [assignment ledger](SOL-HANDOFF.md#assignment-ledger) to find the next unit. Record your own exercise results in [the lab log](LOG.md).
+
+### Preview the course site
+
+Run these commands from the repository root with Node.js 22 or later and Python 3.10 or later. On Windows, use `py` for `python3` if needed.
+
+```sh
+npm ci --prefix site
+npm run build --prefix site
+python3 site/check.py
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site/dist
+```
+
+Open [localhost:8000](http://localhost:8000/) to preview the published pages. Edit the existing Markdown to update a chapter. To publish a new chapter, add it to [the site file list](site/pages.json) and link it from a course page. The build converts links to listed Markdown into local HTML links. Code links can point to GitHub source files. The link check verifies that every generated page is reachable and that links to headings resolve.
+
+In **Settings → Pages → Build and deployment**, use **GitHub Actions** as the source for the generated site. The [Course site workflow](.github/workflows/course-pages.yml) checks pull requests and publishes the built files from `main`. The build includes the listed Markdown, interactive lesson pages, reference HTML, and site assets. It leaves local evidence in `.proof/`.
 
 ## Rules of the lab
 
